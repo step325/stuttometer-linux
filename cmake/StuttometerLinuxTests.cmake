@@ -14,6 +14,10 @@ foreach(_stutto_test test_platform_linux test_process_names_linux test_driver_sy
   set_tests_properties(${_stutto_test} PROPERTIES TIMEOUT 30)
 endforeach()
 
+# One of its cases asks for 2000 unknown addresses while a thread reads the kernel's symbols without pause.
+# Each request may wait for a whole reading: from milliseconds to half a minute, as the threads take turns.
+set_tests_properties(test_flight_recorder PROPERTIES TIMEOUT 180)
+
 # TSan build only: every test of this directory runs with the narrow seqlock suppressions.
 if(STUTTO_SANITIZE STREQUAL "thread")
   get_property(_stutto_all_tests DIRECTORY PROPERTY TESTS)
