@@ -1,1 +1,2 @@
-.build/
+# The root .gitignore ignores every "lib" folder (Windows build output). This one holds scripts of the test bench.
+!lib/
