@@ -101,6 +101,14 @@ call of a thread is recognised by the stack pointer (`smoke/smoke.bpf.c`).
 program and looks inside its tables: entries left by ended threads or merged requests, reused ids, losses
 counted. The disk case runs with the schedulers `none`, `mq-deadline` and `bfq`. In CTest: `vm_regress_*`.
 
+## Launcher
+
+`capture/run_capture_test.sh BUILD_DIR launcher` (in CTest: `vm_launcher`, only when Qt 6 was found) runs the real window
+as a normal user, with the `offscreen` platform of Qt, on a Steam library with three fake games. QtTest clicks in it
+(`launcher/e2e_launcher.cpp`); the window starts the real `stuttometer`, which becomes root and then the user again. A
+setuid stand-in (`launcher/pkexec.c`) takes the place of `/usr/bin/pkexec`: the question for the password is not tested.
+`CAPTURE_OUT=DIR` keeps images of the window and the messages of every capture in `DIR/launcher`.
+
 ## Known limits (the guest is not the real PC)
 
 - No GPU, no display, no audio, no network: no DRM, vblank or driver events.

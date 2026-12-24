@@ -6,8 +6,8 @@ shader compilation, disk, page faults, CPU contention, interrupts, memory pressu
 
 This repository is a fork of [Stuttometer](https://github.com/xdr0p/stuttometer) by xdr0p, a Windows tool, and holds
 its Linux version: the command line program with a Linux capture backend. The detection and diagnosis code is the
-same as on Windows. A graphical launcher is being built, see the [roadmap](#roadmap). The README of the Windows
-original is kept in [docs/README.windows.md](docs/README.windows.md).
+same as on Windows. There is also a small graphical [launcher](#launcher). The README of the Windows original is kept
+in [docs/README.windows.md](docs/README.windows.md); what is done and what comes next is in the [roadmap](#roadmap).
 
 > **Anti-cheat: read this first.** To see frames, the capture normally writes one breakpoint byte into the graphics
 > driver code mapped in the game, and removes it at the end. It injects no library and changes no game data, but an
@@ -35,10 +35,12 @@ Done:
 - [x] Protection for games with anti-cheat: recognition, probe refused, no option to override
 - [x] Capture without a probe: frame times from the MangoHud log
 - [x] The `main` branch of this fork is the Linux version; work in progress is on `linux-port`
+- [x] Graphical launcher (Qt 6): list of games, anti-cheat verdict, disclaimer, start and stop of a capture, tried end
+  to end in the virtual machine with the real capture program
 
 Next:
 
-- [ ] Graphical launcher (Qt 6): list of games, anti-cheat verdict, disclaimer, start and stop of a capture (in progress)
+- [ ] Launcher tried on a desktop session with the real password prompt and a real game
 - [ ] Capture without a probe tried on a real game
 - [ ] Frame counts compared with MangoHud on a real game
 - [ ] Frame generation, 32-bit games, Steam as Flatpak
@@ -131,6 +133,38 @@ root and no network, and can be used alone. It prints JSON and ends with exit co
 ./stuttometer --check-pid 12345
 ```
 
+## Launcher
+
+`stuttometer-launcher` is a window that starts a capture without a terminal: it lists the games installed with Steam, says for each
+one whether an anti-cheat was recognized, starts and stops the capture, and draws the stutters over time, one line for each cause.
+It is optional and uses the Qt of your system, so it is **not** in the release archive. With Qt 6.5 or newer installed (Widgets and
+Test) the normal [build](#build) makes it too:
+
+```bash
+ninja -C build-linux stuttometer-launcher
+./build-linux/stuttometer-launcher
+```
+
+To install it, put it in the same folder as `stuttometer` and `stuttometer-vkprobe`; `packaging/linux/stuttometer-launcher.desktop` is
+its menu entry. It needs `pkexec` (polkit) to start a capture. Without it, or without the permission, it shows the command for a terminal.
+
+**What it blocks**
+
+- Nothing starts before you accept the disclaimer. If its text changes, it is asked again.
+- With an anti-cheat, with a game that could not be checked, and until the answer has arrived, the probe cannot be chosen and no command
+  with a probe can be built. No option, variable or file changes that. The answer is that of `--check-game` and `--check-pid`:
+  the launcher recognizes nothing itself, and the capture program checks again on its own.
+- It does not run as root, never sees your password, uses no shell and no network.
+- It starts only the `stuttometer` beside it, never one from `PATH`, since that program starts as root. File and folder must belong to you or to
+  root and must not be writable by the group or by others. If your umask is 002: `chmod go-w build-linux build-linux/stuttometer`.
+
+**What it does not guarantee**
+
+- "No anti-cheat recognized" does not mean that there is none, and nobody guarantees that an anti-cheat accepts MangoHud.
+- The name of the game's program is a guess from its files. Correct it when the capture keeps waiting for the game.
+- If the launcher is killed, a running capture goes on: stop it with `pkill -INT -x stuttometer`.
+- `stuttometer` keeps the newest 100 reports in a folder and deletes older ones.
+
 ## Privileges
 
 Loading eBPF programs needs root. Everything else runs as you, without any capability:
@@ -168,7 +202,8 @@ Never install the binary setuid or with `setcap`: every local user could then ob
 | GPU memory eviction | none | absent |
 | Kernel flips, compositor glitches | none | absent |
 | Antivirus scans | none | absent |
-| Graphical interface, on-screen display, benchmark window | none | absent |
+| Graphical interface | [launcher](#launcher): starts captures, lists reports | partial |
+| On-screen display, benchmark window | none | absent |
 
 A signal that is absent is listed as inactive in every report, and is never named as a cause.
 
@@ -218,6 +253,7 @@ Who redistributes the binaries must offer the corresponding source, including th
 ```bash
 ctest --test-dir build-linux -LE vm   # no root needed
 ctest --test-dir build-linux -L vm    # live, in a virtual machine: needs qemu and access to /dev/kvm
+ctest --test-dir build-linux -L launcher   # the graphical launcher, when it was built; no display needed
 ```
 
 A live test that ctest lists as **Skipped** proves nothing: the host took more than 10% of the VM's CPU time and the run must

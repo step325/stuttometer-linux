@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Stuttometer
+GenericName=Stutter Diagnosis
+Comment=Find out why a game stutters
+Exec=stuttometer-launcher
+Icon=utilities-system-monitor
+Terminal=false
+Categories=System;Monitor;Qt;
+Keywords=game;stutter;frame;performance;
