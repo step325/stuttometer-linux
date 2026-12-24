@@ -155,10 +155,13 @@ static void test_table_update_upsert_concurrency() {
                 stuttometer::RollingFrameStats def_stats{};
                 stuttometer::reset_frame_stats(def_stats, 100 + i);
 
-                table.upsert(key, def_stats, [](stuttometer::RollingFrameStats& s) {
+                // upsert gives up, without applying the update, when another thread keeps the slot busy.
+                while (!table.upsert(key, def_stats, [](stuttometer::RollingFrameStats& s) {
                     s.sum_dur_us += 10;
                     s.sample_count++;
-                });
+                })) {
+                    std::this_thread::yield();
+                }
             }
         });
     }

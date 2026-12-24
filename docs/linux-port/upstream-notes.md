@@ -97,7 +97,8 @@ on the sharing mode (not tested). A lock file, or skipping files modified in the
 
 3 of 40 runs on a loaded machine. `upsert` on the shared table gives up after 8 attempts when another thread keeps
 changing the slot, and the test ignores its return value. The slowdown of the sanitizer makes that likely. No data race
-was reported. Not changed here.
+was reported. This fork makes the test repeat an `upsert` that gave up: it stopped the automatic tests on GitHub once,
+and failed here in 1 of 60 runs on two cores; after the change, 0 of 300.
 
 ## Warnings of GCC 12 (not fixed)
 
