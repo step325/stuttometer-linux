@@ -4,6 +4,10 @@
 # With STUTTO_FUZZ (clang only): the libFuzzer programs, target "stuttometer_fuzzers".
 # tests/linux/fuzz/run_fuzz.sh configures, builds and runs them.
 
+if(NOT TARGET stuttometer_capture)  # STUTTO_LAUNCHER_ONLY
+  return()
+endif()
+
 option(STUTTO_FUZZ "Build the libFuzzer harnesses (requires clang)" OFF)
 
 set(_fuzz_src ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux/fuzz)

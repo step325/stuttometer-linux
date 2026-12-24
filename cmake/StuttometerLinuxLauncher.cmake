@@ -1,5 +1,6 @@
 # The graphical launcher and its tests. Optional: without Qt 6 nothing here exists and the rest of the
-# build is unchanged. It uses the Qt of the system, so it is not part of the static release archive.
+# build is unchanged. It uses the Qt of the system, also in the release archive, where it is built apart
+# from the static programs (packaging/linux/build_launcher_in_container.sh).
 
 find_package(Qt6 6.5 QUIET COMPONENTS Widgets Test)
 # ThreadSanitizer needs an instrumented Qt.
@@ -55,6 +56,9 @@ target_link_libraries(stuttometer-launcher PRIVATE stuttometer_launcher)
 stuttometer_apply_warnings(stuttometer-launcher)
 # It starts the program beside it.
 add_dependencies(stuttometer-launcher stuttometer)
+if(STUTTO_LAUNCHER_ONLY)  # the tests need the real program
+  return()
+endif()
 
 # The fake programs have the names and the layout of the real ones.
 set(_launcher_fakes ${CMAKE_CURRENT_BINARY_DIR}/launcher_fakes)

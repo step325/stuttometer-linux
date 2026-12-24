@@ -1,6 +1,13 @@
 # Linux capture backend: BPF objects, their skeletons, the stuttometer executable and the
 # driver probe helper.
 
+# The release builds the launcher apart from the rest, with another toolchain and without the BPF tools.
+option(STUTTO_LAUNCHER_ONLY "Leave out the capture programs and what needs them" OFF)
+if(STUTTO_LAUNCHER_ONLY)
+  add_custom_target(stuttometer)  # empty: other targets name it as a dependency
+  return()
+endif()
+
 find_program(STUTTO_CLANG clang REQUIRED)
 find_program(STUTTO_BPFTOOL bpftool REQUIRED PATHS /usr/sbin /sbin)
 find_program(STUTTO_LLVM_STRIP llvm-strip REQUIRED)
@@ -44,16 +51,6 @@ foreach(_name frames process audio sched irq block memory)
   list(APPEND _skeletons ${_bpf_out}/${_name}.skel.h)
 endforeach()
 add_custom_target(stuttometer_bpf DEPENDS ${_skeletons})
-
-target_sources(stuttometer_core PRIVATE
-  src/linux/capture/routine_names.cpp  # load_kernel_modules() names interrupt handlers with it
-  src/linux/cli_options.cpp
-  src/linux/config_file.cpp
-  src/linux/notices.cpp
-  src/linux/platform_text_linux.cpp
-  src/linux/report_text.cpp
-  src/linux/anticheat/check_command.cpp
-)
 
 add_library(stuttometer_capture STATIC
   src/linux/privileges.cpp

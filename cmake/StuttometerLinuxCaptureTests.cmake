@@ -1,6 +1,10 @@
 # Tests of the Linux capture backend. Unit tests need no root. Live tests boot a VM and
 # carry the label "vm": run them with "ctest -L vm", skip them with "ctest -LE vm".
 
+if(NOT TARGET stuttometer_capture)  # STUTTO_LAUNCHER_ONLY
+  return()
+endif()
+
 # The fake game's libraries stand in for libvulkan, libEGL, libGL and a driver.
 set(_fake_game_src ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux/fixtures/fake_game)
 set(_fake_game_out ${CMAKE_CURRENT_BINARY_DIR}/fake_game)

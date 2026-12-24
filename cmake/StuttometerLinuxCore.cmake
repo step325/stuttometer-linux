@@ -20,6 +20,13 @@ target_sources(stuttometer_core PRIVATE
   src/linux/anticheat/game_location.cpp
   src/linux/anticheat/process_facts.cpp
   src/linux/anticheat/inspection.cpp
+  src/linux/anticheat/check_command.cpp
+  src/linux/capture/routine_names.cpp  # load_kernel_modules() names interrupt handlers with it
+  src/linux/cli_options.cpp
+  src/linux/config_file.cpp
+  src/linux/notices.cpp
+  src/linux/platform_text_linux.cpp
+  src/linux/report_text.cpp
 )
 
 find_package(Threads REQUIRED)
