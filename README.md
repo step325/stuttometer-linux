@@ -40,6 +40,9 @@ Done:
 - [x] Build and tests run automatically on GitHub with every push and pull request: release build, sanitizers, live tests in a
   virtual machine
 - [x] Version numbers of this fork (`0.16.2-linux.N`), one command to make a release, an installer for the home folder
+- [x] First release published on GitHub: `0.16.2-linux.1`, built by the release workflow and tried in a virtual machine on a
+  CPU without AVX
+- [x] The Windows build and its tests still pass with the port (the workflow of the original, on this fork)
 
 Next:
 
@@ -50,10 +53,8 @@ Next:
 - [ ] Pressure on GPU memory with the NVIDIA driver
 - [ ] Audio dropouts inside the PipeWire graph
 - [ ] Test run on the 6.6 kernel
-- [ ] First release published on GitHub
 - [ ] Launcher as a ready-made program in the release archive (today it is built from the sources)
 - [ ] Ask the author of the original whether the port can become part of it
-- [ ] Check that the Windows build is unchanged by the port
 
 ## Requirements
 
@@ -61,6 +62,21 @@ Next:
 - Root at the start only, see [Privileges](#privileges).
 - A game that draws with Vulkan (native, DXVK, VKD3D-Proton), EGL or GLX.
 - `stuttometer-vkprobe` in the same directory as `stuttometer`. It finds the driver functions.
+
+## Install
+
+Download the archive of the newest version and `SHA256SUMS` from the
+[releases page](https://github.com/step325/stuttometer-linux/releases), then:
+
+```bash
+sha256sum -c SHA256SUMS                         # the download is complete
+tar -xf stuttometer-0.16.2-linux.1-x86_64.tar.gz
+cd stuttometer-0.16.2-linux.1-x86_64
+./install.sh                                    # copies the two programs to ~/.local/bin, without root
+```
+
+`./install.sh --uninstall` removes them. The script never replaces or removes a file that it did not install itself. The programs
+also run from the unpacked folder, without installing. The checksums show a damaged download; they do not prove who built the file.
 
 ## Use
 
