@@ -260,6 +260,9 @@ ctest --test-dir build-linux -L launcher   # the graphical launcher, when it was
 A live test that ctest lists as **Skipped** proves nothing: the host took more than 10% of the VM's CPU time and the run must
 be repeated on a quieter PC. It is neither a pass nor a failure. The output says `INVALID: host overloaded`.
 
+GitHub runs all of this with every push and pull request, and again with the sanitizers: [linux.yml](.github/workflows/linux.yml).
+Here it is the same two commands, and `-DSTUTTO_SANITIZE=address,undefined` or `thread` in a build of its own.
+
 The live tests boot the running kernel in a small VM, start a fake game with injected stalls and compare the reports with
 what the game measured itself. Nothing is loaded into the kernel of the host.
 

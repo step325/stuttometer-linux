@@ -1,0 +1,85 @@
+# Build and tests of the Linux version. Also called by linux-release.yml.
+# Pull requests come from strangers: hosted runners only, read permission only, no secret, and
+# no text of the pull request inside a script.
+name: Linux tests
+
+on:
+  push:
+    branches: [main, linux-port]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# The name of the workflow is that of the caller: a release never cancels the tests of a branch.
+concurrency:
+  group: linux-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  files:
+    name: Files
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Shell scripts and em dashes
+        run: tests/linux/ci/check_files.sh
+
+  test:
+    name: Tests (${{ matrix.name }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Release
+            sanitize: ""
+          - name: ASan and UBSan
+            sanitize: address,undefined
+          - name: TSan
+            sanitize: thread
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the build tools
+        run: tests/linux/ci/install_packages.sh
+      - name: Build
+        env:
+          SANITIZE: ${{ matrix.sanitize }}
+        run: |
+          cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTUTTO_SANITIZE="$SANITIZE"
+          ninja -C build-linux
+      # One at a time: some tests measure time.
+      - name: Test
+        run: tests/linux/ci/run_ctest.sh build-linux -LE vm
+
+  vm:
+    name: Live tests in a virtual machine
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the build tools and the virtual machine
+        run: tests/linux/ci/install_packages.sh vm
+      - name: Fetch the kernel of the virtual machine
+        run: tests/linux/ci/fetch_kernel.sh "$RUNNER_TEMP/kernel" | tee -a "$GITHUB_ENV"
+      - name: Build
+        run: |
+          cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          ninja -C build-linux
+      # One at a time: a busy host makes the results invalid.
+      - name: Test
+        run: tests/linux/ci/run_ctest.sh build-linux -L vm -V
