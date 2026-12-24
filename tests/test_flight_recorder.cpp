@@ -211,13 +211,17 @@ static void test_fixed_table_concurrent_lookup_seqlock() {
     constexpr int NUM_WRITERS = 4;
     constexpr int NUM_READERS = 4;
     constexpr int OPS = 5000;
+    // The writers go on until the readers have verified this many lookups: the overlap must not
+    // depend on which threads the scheduler runs first.
+    constexpr uint64_t MIN_VERIFIED_LOOKUPS = 1000;
 
     std::vector<std::thread> threads;
 
     // Writers: constantly insert, update, and erase entries
     for (int t = 0; t < NUM_WRITERS; ++t) {
-        threads.emplace_back([&table, &stop_flag, t]() {
-            for (int i = 0; i < OPS && !stop_flag.load(std::memory_order_relaxed); ++i) {
+        threads.emplace_back([&table, &stop_flag, &successful_lookups, t]() {
+            for (int i = 0; (i < OPS || successful_lookups.load(std::memory_order_relaxed) < MIN_VERIFIED_LOOKUPS) &&
+                            !stop_flag.load(std::memory_order_relaxed); ++i) {
                 const uint64_t key = (i % 64) + 1;
                 const uint64_t ts = 1000ULL + i;
                 const uint32_t pid = static_cast<uint32_t>(t * 1000 + (i % 100));

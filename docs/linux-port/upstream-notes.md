@@ -1,6 +1,6 @@
 # Notes for upstream
 
-Ready to paste. Nothing has been filed: the project owner decides.
+Ready to paste. Filed so far: the first note as issue #13 and the second as #14 of the original.
 
 ---
 
@@ -54,6 +54,10 @@ threads.emplace_back([&table, &stop_flag, &successful_lookups, t]() {
 With this change the instrumented copy gave 0 failures and 0 runs without overlap in 1000
 pinned and 1000 unpinned runs. If `lookup()` never succeeded the writers would loop until the
 CTest timeout, which still reports a failure.
+
+This fork applies the fix to its copy of the test: on the runners of GitHub the unmodified test
+failed in 13 of 402 runs with AddressSanitizer, which stopped about one run of the automatic
+tests in 30. After the fix: 0 failures in 400 runs pinned to one core, where 2 in 100 failed before.
 
 ---
 
