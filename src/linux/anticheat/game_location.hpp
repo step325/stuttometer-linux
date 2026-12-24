@@ -39,8 +39,9 @@ bool is_windows_game(const ProcessFacts& facts) noexcept;
 
 // "/x/steamapps/common/NAME" for that path or any below it; empty for others and for Steam's own tools.
 std::string steam_game_root(std::string_view path);
-// AppIDs in the appmanifest files next to "common" whose installdir is the folder.
-std::vector<uint32_t> find_steam_app_ids(const std::string& steam_root);
+// AppIDs in the appmanifest files next to "common" whose installdir is the folder. is_complete becomes
+// false when a file or the list could not be read to the end: an AppID may then be missing.
+std::vector<uint32_t> find_steam_app_ids(const std::string& steam_root, bool* is_complete = nullptr);
 // One appmanifest file: its AppID when it installs into the folder of this name.
 std::optional<uint32_t> parse_app_manifest(std::string_view text, std::string_view folder_name);
 // A whole decimal number, 1 to 2^32-1.

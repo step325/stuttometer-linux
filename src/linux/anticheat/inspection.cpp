@@ -6,113 +6,14 @@
 #include <fstream>
 
 #include "linux/anticheat/game_location.hpp"
-#include "linux/anticheat/signatures.hpp"
+#include "linux/anticheat/inspector.hpp"
 
 namespace stuttometer::linux_port {
 
 namespace {
 
-namespace fs = std::filesystem;
-
 constexpr size_t MAX_FOLDERS = 8;  // of one process
 constexpr int MAX_ANCESTORS = 4;
-
-std::string_view last_component(std::string_view path) noexcept { return path.substr(path.find_last_of("/\\") + 1); }
-
-class Inspector {
-public:
-    explicit Inspector(const InspectionLimits& limits) : limits_(limits) {}
-
-    void add(const char* name, EvidenceKind kind, std::string_view evidence) {
-        if (name == nullptr) return;
-        const bool known = std::any_of(result_.findings.begin(), result_.findings.end(), [&](const auto& item) {
-            return item.name == name && item.kind == kind;
-        });
-        if (!known) result_.findings.push_back({name, kind, std::string(evidence)});
-    }
-
-    void add_app_id(uint32_t app_id) {
-        if (!result_.steam_app_id) result_.steam_app_id = app_id;
-        add(find_anticheat_of_steam_app(app_id), EvidenceKind::STEAM_APP_ID, std::to_string(app_id));
-    }
-
-    void add_modules(const std::vector<std::string>& files) {
-        for (const std::string& file : files) {
-            add(match_anticheat_path(file), EvidenceKind::MODULE, last_component(file));
-        }
-    }
-
-    void give_up(std::string reason) {
-        if (result_.reason.empty()) result_.reason = std::move(reason);
-    }
-
-    // The folder with all below it. False when it cannot be opened.
-    bool scan_tree(const std::string& root) {
-        std::error_code error;
-        fs::recursive_directory_iterator item(root, fs::directory_options::skip_permission_denied, error);
-        if (error) return false;
-        read_app_id_file(root);
-        const size_t prefix = root.size() + (root.ends_with('/') ? 0 : 1);
-        for (const fs::recursive_directory_iterator end; item != end; item.increment(error)) {
-            if (!may_continue()) return true;
-            const std::string& path = item->path().native();
-            add(match_anticheat_name(last_component(path)), EvidenceKind::FILE, std::string_view(path).substr(prefix));
-            if (item.depth() + 1 >= limits_.max_depth && item->is_directory(error)) {
-                item.disable_recursion_pending();
-                give_up("its folder is nested too deeply");
-            }
-        }
-        if (error) give_up("its folder could not be read to the end");
-        return true;
-    }
-
-    // Only the names in a folder: what lies below may belong to other games.
-    void scan_names(const std::string& folder) {
-        std::error_code error;
-        for (fs::directory_iterator item(folder, error), end; !error && item != end; item.increment(error)) {
-            if (!may_continue()) return;
-            const std::string_view name = last_component(item->path().native());
-            add(match_anticheat_name(name), EvidenceKind::FILE, name);
-        }
-    }
-
-    GameInspection finish(std::string game_dir) {
-        result_.game_dir = std::move(game_dir);
-        result_.verdict = !result_.findings.empty()  ? AntiCheatVerdict::ANTI_CHEAT
-                          : !result_.reason.empty() ? AntiCheatVerdict::UNDETERMINED
-                                                    : AntiCheatVerdict::NONE_RECOGNIZED;
-        if (result_.verdict != AntiCheatVerdict::UNDETERMINED) result_.reason.clear();
-        return std::move(result_);
-    }
-
-private:
-    bool may_continue() {
-        if (limits_.cancel != nullptr && limits_.cancel->load(std::memory_order_relaxed)) {
-            give_up("the check was interrupted");
-        } else if (++entries_ > limits_.max_entries) {
-            give_up("its folder holds too many files");
-        } else {
-            return true;
-        }
-        return false;
-    }
-
-    void read_app_id_file(const std::string& folder) {
-        std::error_code error;
-        const fs::path path = fs::path(folder) / "steam_appid.txt";
-        if (!fs::is_regular_file(path, error)) return;
-        std::ifstream file(path);
-        std::string digits(16, '\0');
-        file.read(digits.data(), static_cast<std::streamsize>(digits.size()));
-        digits.resize(static_cast<size_t>(file.gcount()));
-        digits.resize(std::min(digits.find_first_not_of("0123456789"), digits.size()));
-        if (const auto app_id = parse_positive_number(digits)) add_app_id(*app_id);
-    }
-
-    const InspectionLimits limits_;
-    GameInspection result_;
-    size_t entries_{0};
-};
 
 // A game keeps its anti-cheat beside the folder of the program as often as inside it.
 void scan_ancestors(Inspector& inspector, const std::string& prefix, fs::path folder, std::string_view home) {
@@ -124,14 +25,18 @@ void scan_ancestors(Inspector& inspector, const std::string& prefix, fs::path fo
     }
 }
 
-bool scan_game_folder(Inspector& inspector, const GameFolder& folder, uint32_t pid, std::string_view home) {
-    // As the process sees it first: inside a container the same path may be another folder.
+// The prefix under which the folder was read, or nullopt when it is nowhere. As the process sees it first:
+// inside a container the same path may be another folder. A folder that is there and cannot be read is a doubt.
+std::optional<std::string> scan_game_folder(Inspector& inspector, const GameFolder& folder, uint32_t pid,
+                                            std::string_view home) {
     for (const std::string& prefix : {"/proc/" + std::to_string(pid) + "/root", std::string()}) {
-        if (!inspector.scan_tree(prefix + folder.path)) continue;
+        const Scan scan = inspector.scan_tree(prefix + folder.path);
+        if (scan == Scan::UNREADABLE) inspector.give_up("a folder of the game cannot be read");
+        if (scan != Scan::DONE) continue;
         if (!folder.is_steam_root) scan_ancestors(inspector, prefix, folder.path, home);
-        return true;
+        return prefix;
     }
-    return false;
+    return std::nullopt;
 }
 
 } // namespace
@@ -148,9 +53,9 @@ GameInspection inspect_game_folder(const std::string& folder, const InspectionLi
     if (root.empty()) {
         root = real.native();
     } else {
-        for (const uint32_t app_id : find_steam_app_ids(root)) inspector.add_app_id(app_id);
+        inspector.add_steam_app_ids(root);
     }
-    if (!inspector.scan_tree(root)) inspector.give_up("its folder cannot be read");
+    if (inspector.scan_tree(root) != Scan::DONE) inspector.give_up("its folder cannot be read");
     return inspector.finish(std::move(root));
 }
 
@@ -167,13 +72,17 @@ GameInspection inspect_game_process(uint32_t pid, const InspectionLimits& limits
     const char* const home = std::getenv("HOME");
     const std::string_view home_dir = home != nullptr ? home : "";
     std::vector<GameFolder> folders = find_game_folders(facts, home_dir);
-    if (folders.size() > MAX_FOLDERS) folders.resize(MAX_FOLDERS);
+    if (folders.size() > MAX_FOLDERS) {
+        folders.resize(MAX_FOLDERS);
+        inspector.give_up("the game uses more folders than can be searched");
+    }
     std::string game_dir;
     for (const GameFolder& folder : folders) {
-        if (!scan_game_folder(inspector, folder, pid, home_dir)) continue;
+        const std::optional<std::string> prefix = scan_game_folder(inspector, folder, pid, home_dir);
+        if (!prefix) continue;
         if (game_dir.empty()) game_dir = folder.path;
-        if (!folder.is_steam_root) continue;
-        for (const uint32_t app_id : find_steam_app_ids(folder.path)) inspector.add_app_id(app_id);
+        // The list of games is read where the folder was: the path alone may name another place out here.
+        if (folder.is_steam_root) inspector.add_steam_app_ids(*prefix + folder.path);
     }
     // A program of the system has no game folder. For anything else a missing folder is a doubt.
     if (game_dir.empty() && (is_windows_game(facts) || !folders.empty())) {

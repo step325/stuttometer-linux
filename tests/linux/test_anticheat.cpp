@@ -110,6 +110,17 @@ static void test_folder() {
     STUTTO_ASSERT(inspect_game_folder(large, {.cancel = &cancel}).verdict == AntiCheatVerdict::UNDETERMINED);
     fs::create_directory_symlink(large, large / "loop");  // not followed
     STUTTO_ASSERT(inspect_game_folder(large).allows_probes());
+
+    // A folder that is there and cannot be read may hold anything: a doubt, not "clean".
+    if (getuid() != 0) {
+        const fs::path locked = g_dir / "locked";
+        touch(locked / "bin/game.exe");
+        fs::create_directories(locked / "private");
+        chmod((locked / "private").c_str(), 0);
+        STUTTO_ASSERT(inspect_game_folder(locked.string()).verdict == AntiCheatVerdict::UNDETERMINED);
+        chmod((locked / "private").c_str(), 0700);
+        STUTTO_ASSERT(inspect_game_folder(locked.string()).allows_probes());
+    }
 }
 
 static void test_steam_folder() {
@@ -123,6 +134,15 @@ static void test_steam_folder() {
     STUTTO_ASSERT(result.game_dir == (apps / "common/Valve Thing").string());
     touch(apps / "common/Golf/golf.exe");
     STUTTO_ASSERT(inspect_game_folder((apps / "common/Golf").string()).allows_probes());
+    // A list of games that cannot be read to the end may hide the AppID that tells.
+    if (getuid() != 0) {
+        const fs::path hidden = apps / "appmanifest_2.acf";
+        touch(hidden, "\"AppState\"\n{\n\"appid\" \"730\"\n\"installdir\" \"Golf\"\n}\n");
+        chmod(hidden.c_str(), 0);
+        STUTTO_ASSERT(inspect_game_folder((apps / "common/Golf").string()).verdict == AntiCheatVerdict::UNDETERMINED);
+        fs::remove(hidden);
+        STUTTO_ASSERT(inspect_game_folder((apps / "common/Golf").string()).allows_probes());
+    }
     touch(g_dir / "loose/steam_appid.txt", "730\r\n");
     STUTTO_ASSERT(found(inspect_game_folder((g_dir / "loose").string()), "VAC", EvidenceKind::STEAM_APP_ID, "730"));
 }
@@ -203,6 +223,16 @@ static void test_process() {
         // The neighbours of the game are other games.
         const Program neighbour(g_dir / "native/bar/bar", {});
         STUTTO_ASSERT(inspect_game_process(neighbour.pid()).allows_probes());
+    }
+    // The folder above the program is searched for names: when it cannot be listed, that is a doubt.
+    if (getuid() != 0) {
+        const fs::path shut = g_dir / "native/shut";
+        const Program program(shut / "bin/prog", {});
+        STUTTO_ASSERT(inspect_game_process(program.pid()).allows_probes());
+        chmod(shut.c_str(), 0100);  // may be entered, not listed
+        const AntiCheatVerdict verdict = inspect_game_process(program.pid()).verdict;
+        chmod(shut.c_str(), 0700);
+        STUTTO_ASSERT(verdict == AntiCheatVerdict::UNDETERMINED);
     }
     const Program by_id(g_dir / "native/by_id/x", {"SteamAppId=730"});
     STUTTO_ASSERT(found(inspect_game_process(by_id.pid()), "VAC", EvidenceKind::STEAM_APP_ID, "730"));

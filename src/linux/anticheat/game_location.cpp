@@ -142,23 +142,29 @@ std::optional<uint32_t> parse_app_manifest(std::string_view text, std::string_vi
     return installs_here ? app_id : std::nullopt;
 }
 
-std::vector<uint32_t> find_steam_app_ids(const std::string& steam_root) {
+std::vector<uint32_t> find_steam_app_ids(const std::string& steam_root, bool* is_complete) {
     std::vector<uint32_t> found;
     const fs::path root(steam_root);
     std::error_code error;
     size_t count = 0;
+    bool is_missing_one = false;
     for (fs::directory_iterator item(root.parent_path().parent_path(), error), end; !error && item != end;
          item.increment(error)) {
         const std::string name = item->path().filename().string();
         if (!name.starts_with("appmanifest_") || !name.ends_with(".acf")) continue;
         std::error_code failed;
-        if (++count > MAX_MANIFESTS || !item->is_regular_file(failed)) continue;
+        if (!item->is_regular_file(failed)) continue;
         std::ifstream file(item->path(), std::ios::binary);
+        if (++count > MAX_MANIFESTS || !file) {
+            is_missing_one = true;
+            continue;
+        }
         std::string text(MAX_MANIFEST_BYTES, '\0');
         file.read(text.data(), static_cast<std::streamsize>(text.size()));
         text.resize(static_cast<size_t>(file.gcount()));
         if (const auto app_id = parse_app_manifest(text, root.filename().string())) found.push_back(*app_id);
     }
+    if (is_complete != nullptr) *is_complete = !error && !is_missing_one;
     return found;
 }
 
