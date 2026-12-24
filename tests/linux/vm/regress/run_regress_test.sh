@@ -18,5 +18,11 @@ trap 'exit 130' INT TERM HUP
 cp -- "$build/bpf/$object.bpf.o" "$here/guest.sh" "$work/"
 cc -O2 -std=gnu17 -D_GNU_SOURCE -Wall -Wextra -Werror -I"$here/../../../../bpf" "$here/bpf_fixture.c" "${sources[@]/#/$here/}" \
     -o "$work/$name" -lbpf
+# Some distributions build this disk scheduler as a module.
+bfq="${VM_MODULES:-/usr/lib/modules/$(uname -r)}/kernel/block/bfq.ko.zst"
+if [[ "$name" == disk && -e "$bfq" ]]; then
+    zstd -q -d "$bfq" -o "$work/bfq.ko"
+    cp -L -- /usr/bin/kmod "$work/insmod"
+fi
 "$here/../run_in_vm.sh" --payload "$work" --timeout 90 -- /usr/bin/bash guest.sh "$name"
 echo "$name passed"

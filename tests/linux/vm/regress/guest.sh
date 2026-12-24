@@ -9,6 +9,7 @@ scratch_disk() { # name of the disk behind $VM_SCRATCH, once it is free
     echo "${source#/dev/}"
 }
 
+[[ ! -e bfq.ko ]] || ./insmod bfq.ko
 case "$1" in
     threads) ./threads ;;
     disk) ./disk "$(scratch_disk)" none mq-deadline bfq ;;

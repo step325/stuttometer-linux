@@ -13,8 +13,8 @@ make -C tests/linux/fixtures/fake_game test  # fake game unit tests, no VM, no r
 ## Requirements
 
 `qemu-system-x86_64`, a writable `/dev/kvm`, a readable kernel image (default
-`/usr/lib/modules/$(uname -r)/vmlinuz`, override with `VM_KERNEL`), `cpio`, `mke2fs`,
-`setpriv`, `ldd`. The kernel needs ext4, tmpfs, devtmpfs, virtio PCI/block/console and the
+`/usr/lib/modules/$(uname -r)/vmlinuz`; for another kernel set `VM_KERNEL`, and `VM_MODULES` to its
+modules directory), `cpio`, `mke2fs`, `setpriv`, `ldd`. The kernel needs ext4, tmpfs, devtmpfs, virtio PCI/block/console and the
 8250 serial console built in (no modules are loaded in the guest). The smoke test also
 needs `clang`, `bpftool`, libbpf, kernel BTF and `python3`.
 

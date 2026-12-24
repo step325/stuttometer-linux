@@ -100,7 +100,10 @@ add_guest_tools() { # root
         copy_libs_of "$root" "$path" ""
     done
     if [[ -z "$BASE_ROOT" ]]; then
-        copy_host_file "$root" /usr/lib/libgcc_s.so.1
+        # Arch, then Debian and Ubuntu.
+        for path in /usr/lib /usr/lib/x86_64-linux-gnu; do
+            [[ ! -e "$path/libgcc_s.so.1" ]] || copy_host_file "$root" "$path/libgcc_s.so.1"
+        done
     else
         copy_host_file "$root" "$BASE_LOADER"
     fi
