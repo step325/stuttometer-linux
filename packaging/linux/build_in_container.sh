@@ -66,17 +66,19 @@ check_pinned_sources
 compile
 mkdir -p "$stage"
 install -m 755 "$build/stuttometer" "$build/stuttometer-vkprobe" "$stage/"
+install -m 755 "$src/packaging/linux/install.sh" "$stage/"
 install -m 644 "$src/LICENSE" "$stage/LICENSE"
 [[ -f "$src/README.md" ]] && install -m 644 "$src/README.md" "$stage/README.md"
 copy_licenses "$stage/licenses"
 write_build_info "$stage/BUILD-INFO.txt"
 
-version="$(sed -n 's/^#define STUTTOMETER_VERSION_STRING "\([0-9.]*\)"$/\1/p' "$src/include/stuttometer/version.hpp")"
-name="stuttometer-$version-linux-x86_64"
+checksums() { (cd "$stage" && find . -type f ! -name SHA256SUMS -printf '%P\0' | sort -z | xargs -0 sha256sum >SHA256SUMS); }
+checksums # inside the archive: install.sh reads them
+name="stuttometer-$("$src/packaging/linux/version.sh")-x86_64"
 tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' \
     --transform "s,^\.,$name," -C "$stage" -cf - . | gzip -9n >"$out/$name.tar.gz"
 mv "$out/$name.tar.gz" "$stage/"
-(cd "$stage" && find . -type f ! -name SHA256SUMS -printf '%P\0' | sort -z | xargs -0 sha256sum >SHA256SUMS)
+checksums # with the archive
 
 if [[ "$WITH_FIXTURES" == 1 ]]; then
     make -s -C "$src/tests/linux/fixtures/fake_game" -j "$JOBS" OUT="$out/fixtures"

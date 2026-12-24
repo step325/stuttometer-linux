@@ -15,7 +15,7 @@ foreach(_stutto_test test_platform_linux test_process_names_linux test_driver_sy
 endforeach()
 
 # Scripts for releases and for the automatic tests. They need no build.
-foreach(_script packaging/test_release)
+foreach(_script packaging/test_release packaging/test_install)
   get_filename_component(_stutto_test ${_script} NAME)
   add_test(NAME ${_stutto_test} COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux/${_script}.sh)
   set_tests_properties(${_stutto_test} PROPERTIES TIMEOUT 60)
