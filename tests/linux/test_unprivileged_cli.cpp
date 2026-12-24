@@ -77,6 +77,10 @@ void test_harmless_options_work(const fs::path& dir) {
         STUTTO_ASSERT(run_cli({option}, dir / "cli.log") == 0);
         STUTTO_ASSERT(!slurp(dir / "cli.log").empty());
     }
+    // The version of the original, then the number of the release of this fork.
+    STUTTO_ASSERT(run_cli({"--version"}, dir / "cli.log") == 0);
+    const std::string number = slurp(STT_RELEASE_NUMBER);
+    STUTTO_ASSERT_MSG(slurp(dir / "cli.log") == "Stuttometer v" STT_ORIGINAL_VERSION "-linux." + number, slurp(dir / "cli.log"));
 }
 
 void test_help_describes_this_platform(const fs::path& dir) {

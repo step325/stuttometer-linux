@@ -36,6 +36,7 @@ endforeach()
 add_executable(test_unprivileged_cli tests/linux/test_unprivileged_cli.cpp)
 target_include_directories(test_unprivileged_cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 target_compile_definitions(test_unprivileged_cli PRIVATE STT_CLI_PATH="$<TARGET_FILE:stuttometer>"
+  STT_ORIGINAL_VERSION="${PROJECT_VERSION}" STT_RELEASE_NUMBER="${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/RELEASE_NUMBER"
   STT_WORD_LIST="${CMAKE_CURRENT_SOURCE_DIR}/tests/linux/windows_words.txt")
 target_compile_features(test_unprivileged_cli PRIVATE cxx_std_20)
 add_dependencies(test_unprivileged_cli stuttometer)

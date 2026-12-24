@@ -16,12 +16,16 @@
 #define STUTTOMETER_VERSION_QUAD 0,16,2,0
 #define STUTTOMETER_VERSION_QUAD_STRING "0.16.2.0"
 
+#ifndef STUTTOMETER_VERSION_SUFFIX  // set by the Linux build only
+#define STUTTOMETER_VERSION_SUFFIX ""
+#endif
+
 #ifdef __cplusplus
 #include <string_view>
 
 namespace stuttometer {
 
-inline constexpr std::string_view TOOL_VERSION = STUTTOMETER_VERSION_STRING;
+inline constexpr std::string_view TOOL_VERSION = STUTTOMETER_VERSION_STRING STUTTOMETER_VERSION_SUFFIX;
 inline constexpr std::string_view TOOL_NAME = "Stuttometer";
 
 } // namespace stuttometer

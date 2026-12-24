@@ -14,6 +14,13 @@ foreach(_stutto_test test_platform_linux test_process_names_linux test_driver_sy
   set_tests_properties(${_stutto_test} PROPERTIES TIMEOUT 30)
 endforeach()
 
+# Scripts for releases and for the automatic tests. They need no build.
+foreach(_script packaging/test_release)
+  get_filename_component(_stutto_test ${_script} NAME)
+  add_test(NAME ${_stutto_test} COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux/${_script}.sh)
+  set_tests_properties(${_stutto_test} PROPERTIES TIMEOUT 60)
+endforeach()
+
 # One of its cases asks for 2000 unknown addresses while a thread reads the kernel's symbols without pause.
 # Each request may wait for a whole reading: from milliseconds to half a minute, as the threads take turns.
 set_tests_properties(test_flight_recorder PROPERTIES TIMEOUT 180)

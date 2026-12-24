@@ -58,6 +58,7 @@ if(WIN32)
   )
 else()
   include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/StuttometerLinuxHardening.cmake)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/StuttometerLinuxVersion.cmake)
 endif()
 
 include(FetchContent)
