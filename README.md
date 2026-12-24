@@ -282,5 +282,18 @@ what the game measured itself. Nothing is loaded into the kernel of the host.
 
 `run_capture_test.sh build-linux cost` prints a cost table and judges nothing.
 
+## Releases
+
+A version is that of the original plus a count of this fork: `0.16.2-linux.1`, `0.16.2-linux.2`, and `-linux.1` again after
+the next version of the original. The changes are in [CHANGELOG.linux.md](CHANGELOG.linux.md). To make one: write its entry
+there, push `main`, then run
+
+```bash
+packaging/linux/release.sh 0.16.2-linux.1    # --dry-run first: only the checks
+```
+
+It commits the number, creates the tag and prints the two commands that push them. The tag starts
+[linux-release.yml](.github/workflows/linux-release.yml): tests, archive and a draft release, to be read and published by hand.
+
 More: [DESIGN.md](docs/linux-port/DESIGN.md) for how it works and why, [upstream-notes.md](docs/linux-port/upstream-notes.md) for findings about the shared code,
 [THIRD-PARTY-DATA.md](docs/linux-port/THIRD-PARTY-DATA.md) for the origin and licences of the anti-cheat lists.

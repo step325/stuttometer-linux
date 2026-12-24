@@ -1,0 +1,96 @@
+# A tag vX.Y.Z-linux.N, made by packaging/linux/release.sh, becomes a draft release: all the
+# tests, the archive, its checks. Publishing the draft is left to a person.
+# Started by hand it does the same without creating anything on the releases page.
+name: Linux release
+
+on:
+  push:
+    tags: ['v*-linux.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: Linux tests
+    uses: ./.github/workflows/linux.yml
+
+  archive:
+    name: Archive
+    needs: tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Version and notes
+        run: |
+          version="$(packaging/linux/version.sh)"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::the tag is $GITHUB_REF_NAME, the source is version $version"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/release/files"
+          # Before the first release of a version its entry may still be missing.
+          packaging/linux/release_notes.sh "$version" >"$RUNNER_TEMP/release/notes.md" || [[ "$GITHUB_REF_TYPE" != tag ]]
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+      - name: Build in the pinned container, without root
+        run: packaging/linux/build_release.sh --out "$RUNNER_TEMP/dist"
+      - name: Unpack the archive as a user would
+        run: |
+          name="stuttometer-$VERSION-x86_64"
+          cd -- "$RUNNER_TEMP/release/files"
+          cp -- "$RUNNER_TEMP/dist/$name.tar.gz" .
+          sha256sum "$name.tar.gz" >SHA256SUMS
+          tar -xf "$name.tar.gz" -C "$RUNNER_TEMP"
+          echo "UNPACKED=$RUNNER_TEMP/$name" >>"$GITHUB_ENV"
+      - name: Check the programs in the archive
+        run: packaging/linux/check_release.sh "$UNPACKED"
+      - name: Install, compare the version, uninstall
+        run: |
+          export HOME="$RUNNER_TEMP/home"
+          mkdir "$HOME"
+          "$UNPACKED/install.sh"
+          printed="$("$HOME/.local/bin/stuttometer" --version)"
+          echo "$printed"
+          [[ "$printed" == "Stuttometer v$VERSION" ]] || { echo "::error::expected version $VERSION"; exit 1; }
+          "$UNPACKED/install.sh" --uninstall
+          [[ -z "$(find "$HOME" -type f)" ]]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job that can write. It runs no code of the repository.
+  draft:
+    name: Draft release
+    needs: archive
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-release
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          (cd files && sha256sum -c SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --notes-file notes.md \
+            --title "Stuttometer for Linux ${GITHUB_REF_NAME#v}" files/*
