@@ -1,6 +1,7 @@
 // /proc process enumeration.
 #include "linux/platform_internal.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <charconv>
 #include <cstdio>
@@ -59,13 +60,23 @@ std::string_view first_field(std::string_view bytes, char delimiter) noexcept {
     return bytes.substr(0, bytes.find(delimiter));
 }
 
+// "Game.exe", in any case: a Windows program under Wine or Proton.
+bool is_windows_program(std::string_view base) noexcept {
+    constexpr std::string_view suffix = ".exe";
+    if (base.size() <= suffix.size()) return false;
+    const std::string_view tail = base.substr(base.size() - suffix.size());
+    return std::equal(tail.begin(), tail.end(), suffix.begin(),
+                      [](char a, char b) { return (a >= 'A' && a <= 'Z' ? a + 32 : a) == b; });
+}
+
 } // namespace
 
 std::string_view select_process_name(std::string_view comm, std::string_view argv0) noexcept {
     // Wine and Proton games carry a Windows path in argv[0].
     const size_t slash = argv0.find_last_of("/\\");
     const std::string_view base = slash == std::string_view::npos ? argv0 : argv0.substr(slash + 1);
-    if (comm.empty()) return base;
+    // A game that names its main thread replaces comm ("Unity Main Thre"): the program name is what the user knows.
+    if (comm.empty() || is_windows_program(base)) return base;
     return comm.size() == MAX_COMM_BYTES && base.substr(0, comm.size()) == comm ? base : comm;
 }
 

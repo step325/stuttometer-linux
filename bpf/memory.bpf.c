@@ -2,8 +2,12 @@
 /*
  * Memory stalls suffered by the target: major faults, bursts of anonymous
  * fault-in, direct reclaim, direct compaction.
+ *
+ * A pid can pass to another process, and a target can become a setuid program:
+ * like the frame probes, these programs observe the processes of one user only.
  */
 #include "stt_common.bpf.h"
+#include "stt_owner.bpf.h"
 
 STT_SYSTEM_RING;
 
@@ -13,7 +17,6 @@ STT_SYSTEM_RING;
 
 struct memory_state {
 	__u64 fault_ns;
-	__u64 fault_address;
 	__u64 fault_inode;
 	__u32 fault_dev;
 	bool fault_anon;
@@ -36,7 +39,7 @@ static __always_inline struct memory_state *target_state(const struct stt_config
 {
 	struct task_struct *task = bpf_get_current_task_btf();
 
-	if (!cfg || !stt_is_target(cfg, task->tgid))
+	if (!cfg || !stt_is_target(cfg, task->tgid) || !stt_is_owned())
 		return NULL;
 	return bpf_task_storage_get(&memory_tasks, task, NULL, flags);
 }
@@ -75,7 +78,6 @@ int BPF_PROG(on_fault_enter, struct vm_area_struct *vma, unsigned long address, 
 	state->fault_anon = !file;
 	state->fault_inode = file ? BPF_CORE_READ(file, f_inode, i_ino) : 0;
 	state->fault_dev = file ? BPF_CORE_READ(file, f_inode, i_sb, s_dev) : 0;
-	state->fault_address = address;
 	state->fault_pages = file ? 0 : anonymous_pages();
 	state->fault_ns = bpf_ktime_get_ns();
 	return 0;
@@ -97,8 +99,8 @@ static __always_inline void track_burst(struct memory_state *state, __u64 now, _
 	grown = pages - state->burst_pages;
 	if (grown < ANON_CHUNK_PG)
 		return;
-	report(STT_KIND_ANON_GROWTH, now, now - state->burst_spent_ns, state->fault_address,
-	       (__u64)grown * PAGE_BYTES, 0);
+	/* No address: where a process keeps its memory is not for a report. */
+	report(STT_KIND_ANON_GROWTH, now, now - state->burst_spent_ns, 0, (__u64)grown * PAGE_BYTES, 0);
 	state->burst_pages = pages;
 	state->burst_spent_ns = 0;
 }

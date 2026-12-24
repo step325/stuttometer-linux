@@ -169,7 +169,7 @@ user can rename a process millions of times per second: when process events shar
 capture **[V]**. They now have their own ring, are filtered in the kernel by owner and by the start of the wanted name,
 and are limited to 256 per 100 ms; the exit of the target always passes.
 
-`stt_owner_uid` is a constant of the frames and process objects, set before loading and read-only afterwards. Its default
+`stt_owner_uid` is a constant of the frames, memory and process objects, set before loading and read-only afterwards. Its default
 matches nobody. Tables that only the programs use are created with `BPF_F_WRONLY`, set by the loader (`bpf_tables.cpp`):
 user space cannot read them, which matters for `requests`, whose entries are found by kernel address. `--self-check`
 tries to read each one and fails if it can. The regression tests of single objects load them without the flag, to look inside.
@@ -220,7 +220,10 @@ The file is attached by descriptor (`/proc/self/fd/N`), so it cannot be swapped 
 
 In pressure-vessel the overrides are symlinks to `/run/host/usr/lib/...` **[V]**, that is the host's own driver
 files, so the helper's result should hold inside the container. A target in another user and mount namespace
-was traced correctly in the VM **[V]**; a real Steam game was not tried **[N]**.
+was traced correctly in the VM **[V]**. A real Steam game was tried once **[V]**: a Unity game on Proton with DXVK,
+NVIDIA 620 driver, inside pressure-vessel; 3 probes, 90 reports in 171 s, no event lost. Its frame count was not compared
+with another tool **[N]**. The first try found nothing: Unity names its main thread, which replaces the process name
+(`Unity Main Thre`), and the search used that name. For a Windows program the name is now the one in `argv[0]`.
 
 ### 2.4 Binding to a target
 
@@ -324,11 +327,15 @@ programs **[V]**; the process holds only descriptors of its own programs, which 
 Another process of the same user cannot ptrace it, list its descriptors or steal them **[V]**.
 
 Residual risk, stated openly: whoever takes over the process can still use those programs to observe timing
-metadata of any process (scheduling, disk, interrupts, and faults if it rewrites the filter). Present and
-pipeline calls and process names are different: the kernel side compares real, effective and saved uid with `stt_owner_uid`, which cannot be changed
+metadata of any process (scheduling, disk, interrupts). Present and pipeline calls, process names and memory events
+(faults, growth, reclaim, compaction) are different: the kernel side compares real, effective and saved uid with `stt_owner_uid`, which cannot be changed
 after loading, so those stay limited to the user's own processes. A live case checks it with a game of another user: 0 of its
 frames are seen, all of the user's own are **[V]**. The programs have no means to change anything, and no new code can be
 loaded. `--target-pid` refuses processes of another user, and the search by name does not even consider them.
+The memory programs got the same check after a review of the first commit: a pid can pass to another process and a
+target can start a setuid program, and they exported a fault address with every growth record, which no reader used. The
+address is gone. The check in the memory programs is covered by the object test and by the live fault cases, not by a
+live case with a foreign target: user space refuses such a target before the kernel side is reached.
 
 Loading works with only CAP_BPF and CAP_PERFMON, except the audio object, which failed without the other
 capabilities **[V]** (expected reason: module BTF needs CAP_SYS_ADMIN).

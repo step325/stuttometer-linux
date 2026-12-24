@@ -59,7 +59,7 @@ Loading eBPF programs needs root. Everything else runs as you, without any capab
 
 The eBPF programs only observe. A test fails if one starts to use a helper that writes to a process, changes a return
 value or sends a signal. Processes of other users are refused, by the program and again inside the kernel for frame
-probes and process events. No network access, no telemetry.
+probes, memory events and process events. No network access, no telemetry.
 
 Never install the binary setuid or with `setcap`: every local user could then observe the others.
 

@@ -11,6 +11,7 @@
 #include <bpf/libbpf.h>
 
 #include "frames.skel.h"
+#include "memory.skel.h"
 #include "process.skel.h"
 
 namespace stuttometer::linux_port {
@@ -53,6 +54,8 @@ int BpfPrograms::set_owner(bpf_object* object, Subsystem subsystem) const {
         offset = offsetof(stt_frames::stt_frames__rodata, stt_owner_uid);
     } else if (subsystem == Subsystem::PROCESS) {
         offset = offsetof(stt_process::stt_process__rodata, stt_owner_uid);
+    } else if (subsystem == Subsystem::MEMORY) {
+        offset = offsetof(stt_memory::stt_memory__rodata, stt_owner_uid);
     } else {
         return 0;
     }

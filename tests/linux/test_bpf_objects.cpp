@@ -84,7 +84,7 @@ static void test_objects() {
             check_program(program, used);
         }
         STUTTO_ASSERT_MSG(names == expected, file);
-        if (file == "frames" || file == "process") check_owner_constant(object, file);
+        if (file == "frames" || file == "process" || file == "memory") check_owner_constant(object, file);
         for (const char* shared : {"stt_cfg", "stt_counters"}) {
             // The irq object needs both, the audio and process objects have no use for the filter.
             const bpf_map* map = bpf_object__find_map_by_name(object, shared);

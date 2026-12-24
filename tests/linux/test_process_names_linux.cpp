@@ -27,7 +27,12 @@ static void add_fake(const fs::path& root, uint32_t pid, const std::string& comm
 static void test_name_selection_and_scan() {
     STUTTO_ASSERT(li::select_process_name("Cyberpunk2077.e", "Z:\\Games\\bin\\Cyberpunk2077.exe") == "Cyberpunk2077.exe");
     STUTTO_ASSERT(li::select_process_name("averylongnative", "/opt/g/averylongnativegame") == "averylongnativegame");
-    STUTTO_ASSERT(li::select_process_name("Main Thread", "Z:\\g\\Aion2.exe") == "Main Thread");
+    // Games rename their main thread, which replaces the process name: Unity, Unreal and others.
+    STUTTO_ASSERT(li::select_process_name("Main Thread", "Z:\\g\\Aion2.exe") == "Aion2.exe");
+    STUTTO_ASSERT(li::select_process_name("Unity Main Thre", "S:\\common\\Moon Sweepers\\MoonSweepers.exe") == "MoonSweepers.exe");
+    STUTTO_ASSERT(li::select_process_name("GameThread", "C:\\g\\Game.EXE") == "Game.EXE");
+    STUTTO_ASSERT(li::select_process_name("Main Thread", "/opt/g/native_game") == "Main Thread");  // not a Windows program
+    STUTTO_ASSERT(li::select_process_name("worker", ".exe") == "worker");
     STUTTO_ASSERT(li::select_process_name("kworker/0:1", "") == "kworker/0:1");
     STUTTO_ASSERT(li::select_process_name("", "/usr/bin/game") == "game");
     STUTTO_ASSERT(li::select_process_name("game", "/x/gameserver") == "game");  // too short to be cut
