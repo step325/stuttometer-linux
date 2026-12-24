@@ -16,6 +16,14 @@ enum class CliParseResult {
     ERROR_USAGE     // CLI usage error / parse failure / bad argument; return 2
 };
 
+#if defined(_WIN32)
+inline constexpr const char* DEFAULT_PROVIDER_TIER = "standard";
+#else
+// Context switches are filtered in the kernel here: cheap, and without them CPU
+// contention gets blamed on the GPU.
+inline constexpr const char* DEFAULT_PROVIDER_TIER = "full";
+#endif
+
 struct CliConfig {
     double window_pre_ms{250.0};
     double window_post_ms{30.0};
@@ -40,7 +48,7 @@ struct CliConfig {
     std::string session_file;
     std::string auto_save_mode{"per_trigger"};
     uint32_t max_reports{0};
-    std::string provider_tier{"standard"};
+    std::string provider_tier{DEFAULT_PROVIDER_TIER};
     bool redact{false};
     bool redact_addresses{false};
     bool verbose{false};

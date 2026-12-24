@@ -18,6 +18,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include "linux/win32_shims.hpp"
 #endif
 
 namespace stuttometer {

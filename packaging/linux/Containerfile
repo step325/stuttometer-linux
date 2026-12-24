@@ -1,0 +1,54 @@
+# Toolchain of the generic Linux release. Used only to compile, never to run a capture.
+#
+# Debian 12: the oldest distribution in support whose cmake (3.25) and compiler (GCC 12) can
+# build the project, so the binaries ask for an old glibc. Everything is pinned: the image by
+# digest, the packages by the date of the Debian archive, the other sources by SHA256.
+FROM docker.io/library/debian:bookworm-20261218-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+
+ARG DEBIAN_SNAPSHOT=20261218T000000Z
+# bpftool with the libbpf it belongs to (1.8). uprobe.multi needs libbpf 1.3, Debian 12 has 1.1.
+ARG BPFTOOL_VERSION=7.8.1
+ARG BPFTOOL_SHA256=fed76b7acb54d810cc3982eb6394726010114977542fd146695887a7d904b60c
+# Same versions and hashes as CMakeLists.txt: build_in_container.sh compares them.
+ARG JSON_VERSION=3.11.3
+ARG JSON_SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d
+ARG CLI11_VERSION=2.4.2
+ARG CLI11_SHA256=f2d893a65c3b1324c50d4e682c0cdc021dd0477ae2c048544f39eed6654b699a
+
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+ENV LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+
+# Archive snapshots are signed but their Release files have expired.
+RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    for entry in "debian bookworm" "debian bookworm-updates" "debian-security bookworm-security"; do \
+        read -r archive suite <<<"$entry"; \
+        echo "deb [check-valid-until=no] http://snapshot.debian.org/archive/$archive/$DEBIAN_SNAPSHOT $suite main"; \
+    done >/etc/apt/sources.list; \
+    apt-get -o Acquire::Retries=5 update; \
+    apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+        binutils ca-certificates clang-19 cmake curl file g++ gcc libdrm-dev libelf-dev libssl-dev llvm-19 \
+        make ninja-build pkg-config xz-utils zlib1g-dev; \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb
+
+RUN mkdir -p /opt/sources/{bpftool,json,cli11}; cd /opt/sources; \
+    fetch() { \
+        curl -fsSL --proto '=https' --retry 5 -o "$1" "$2"; \
+        echo "$3  $1" | sha256sum -c -; \
+    }; \
+    fetch bpftool.tar.gz "https://github.com/libbpf/bpftool/releases/download/v$BPFTOOL_VERSION/bpftool-libbpf-v$BPFTOOL_VERSION-sources.tar.gz" "$BPFTOOL_SHA256"; \
+    fetch json.tar.xz "https://github.com/nlohmann/json/releases/download/v$JSON_VERSION/json.tar.xz" "$JSON_SHA256"; \
+    fetch cli11.tar.gz "https://github.com/CLIUtils/CLI11/archive/refs/tags/v$CLI11_VERSION.tar.gz" "$CLI11_SHA256"; \
+    tar -xf bpftool.tar.gz -C bpftool --strip-components=1 --no-same-owner; \
+    tar -xf json.tar.xz -C json --strip-components=1 --no-same-owner; \
+    tar -xf cli11.tar.gz -C cli11 --strip-components=1 --no-same-owner; \
+    printf '%s\n' "bpftool+libbpf $BPFTOOL_VERSION $BPFTOOL_SHA256" "nlohmann_json $JSON_VERSION $JSON_SHA256" \
+        "CLI11 $CLI11_VERSION $CLI11_SHA256" >versions.txt; \
+    rm -- *.tar.*
+
+# A prefix that holds static libraries only, with pkg-config files that name all of them:
+# the project then links them statically without any change to its CMake files.
+COPY static_deps.sh /opt/static_deps.sh
+RUN /opt/static_deps.sh
+
+ENV PATH=/opt/static/bin:/usr/lib/llvm-19/bin:/usr/local/bin:/usr/bin:/bin \
+    PKG_CONFIG_LIBDIR=/opt/static/lib/pkgconfig

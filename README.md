@@ -13,6 +13,8 @@ The standard way to diagnose a game stutter is to record a full system trace usi
 
 Leave it running in the background; when a stutter happens, the evidence is already captured.
 
+> **Linux:** this fork adds an eBPF capture backend for the command line program, see [docs/linux-port/README.md](docs/linux-port/README.md).
+
 > **Note:** Stuttometer is a diagnostic and troubleshooting tool with built-in session benchmarking. Not a full in-game overlay; an optional non-activating diagnostic OSD toast is available.
 
 > [!IMPORTANT]

@@ -1,0 +1,34 @@
+Administrator
+audiodg
+D3D12
+Defender
+Direct3D
+DirectStorage
+DPC
+dstorage
+DWM
+DXGI
+DxgKrnl
+Elevated
+ETW
+hard fault
+Hard page fault
+ISR
+KS Endpoint
+MDL
+NT Kernel
+ntoskrnl
+of 0 bytes
+orking set
+PowerShell
+PSO
+SeSystem
+storport
+Task Manager
+trimmed
+Trimmed
+VirtualAlloc
+Windows
+.sys
+.dll
+stuttometer.exe

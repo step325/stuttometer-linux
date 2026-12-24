@@ -7,7 +7,11 @@
 #include "stuttometer/internal/process_watcher.hpp"
 #include "stuttometer/privilege_utils.hpp"
 #include <nlohmann/json.hpp>
+#if defined(_WIN32)
 #include <windows.h>
+#else
+#include "linux/win32_test_shims.hpp"
+#endif
 #include <iostream>
 #include <sstream>
 #include <vector>
@@ -726,7 +730,7 @@ static void test_process_watcher_parity() {
     std::string self_full_forward = self_full_backslash;
     std::replace(self_full_forward.begin(), self_full_forward.end(), '\\', '/');
 
-    size_t last_slash = self_full_backslash.find_last_of('\\');
+    size_t last_slash = self_full_backslash.find_last_of("\\/");
     std::string self_name_exe = (last_slash != std::string::npos) ? self_full_backslash.substr(last_slash + 1) : self_full_backslash;
     std::string self_name_no_exe = self_name_exe;
     if (self_name_no_exe.length() > 4 && _stricmp(self_name_no_exe.c_str() + self_name_no_exe.length() - 4, ".exe") == 0) {
@@ -839,7 +843,7 @@ static void test_process_watcher_zero_allocation() {
     DWORD len = GetModuleFileNameW(nullptr, self_path, MAX_PATH);
     STUTTO_ASSERT(len > 0);
     std::string self_full = stuttometer::utf16_to_utf8(self_path);
-    size_t last_slash = self_full.find_last_of('\\');
+    size_t last_slash = self_full.find_last_of("\\/");
     std::string self_name = (last_slash != std::string::npos) ? self_full.substr(last_slash + 1) : "test_cli_args.exe";
 
     std::string self_name_no_exe = self_name;
@@ -1679,6 +1683,7 @@ static void test_config_u32_overflow_and_negative_rejection() {
     std::cout << "  -> uint32_t JSON config overflow & negative rejection (C4-8) PASSED.\n";
 }
 
+#if defined(_WIN32)
 static void test_cli_non_admin_does_not_truncate_or_create_dirs() {
     std::cout << "[TEST] Testing non-admin CLI exits before creating dirs or truncating --dump-events (C4-10)...\n";
 
@@ -1832,6 +1837,7 @@ static void test_cli_non_admin_does_not_truncate_or_create_dirs() {
     std::filesystem::remove_all(tmp_dir, ec);
     std::cout << "  -> Non-admin CLI early exit without dir/file side effects (C4-10) PASSED.\n";
 }
+#endif // _WIN32
 
 static void test_config_vblank_floors_and_preset_intact() {
     std::cout << "[TEST] Testing --config vblank floors & preset_intact demotion (C4-13)...\n";
@@ -2157,6 +2163,7 @@ static void test_process_watcher_h4_ring_and_preferred_pid() {
         STUTTO_ASSERT(watcher.attached_pid_for_test() == 0);
     }
 
+#if defined(_WIN32)
     // Subtest C: Preferred-PID preservation across two matching cmd.exe child processes (H-3)
     {
         struct ChildProc {
@@ -2214,6 +2221,7 @@ static void test_process_watcher_h4_ring_and_preferred_pid() {
             watcher.stop();
         }
     }
+#endif // _WIN32
 
     std::cout << "  -> H-4 detach ring interleavings & H-3 preferred-PID stability PASSED.\n";
 }
@@ -2303,7 +2311,9 @@ int main() {
         test_gui_settings_json_config_interop();
         test_utf8_config_path_and_dump_effective_config();
         test_config_u32_overflow_and_negative_rejection();
+#if defined(_WIN32)
         test_cli_non_admin_does_not_truncate_or_create_dirs();
+#endif
         test_config_vblank_floors_and_preset_intact();
         test_phase6_cli_hardening();
 

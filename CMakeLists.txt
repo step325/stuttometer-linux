@@ -17,11 +17,10 @@ project(
   stuttometer
   VERSION ${STUTTOMETER_PROJECT_VERSION}
   DESCRIPTION "Lightweight Real-Time Windows ETW Stutter & Glitch Diagnostic Utility"
-  LANGUAGES CXX RC
+  LANGUAGES CXX
 )
-
-if(NOT WIN32)
-  message(FATAL_ERROR "Stuttometer requires Windows ETW APIs.")
+if(WIN32)
+  enable_language(RC)
 endif()
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -42,15 +41,24 @@ function(stuttometer_apply_warnings target_name)
     if(STUTTO_WERROR)
       target_compile_options(${target_name} PRIVATE /WX)
     endif()
+  elseif(NOT WIN32)
+    target_compile_options(${target_name} PRIVATE -Wall -Wextra -Wpedantic)
+    if(STUTTO_WERROR)
+      target_compile_options(${target_name} PRIVATE -Werror)
+    endif()
   endif()
 endfunction()
 
-add_compile_definitions(
-  UNICODE
-  _UNICODE
-  NOMINMAX
-  WIN32_LEAN_AND_MEAN
-)
+if(WIN32)
+  add_compile_definitions(
+    UNICODE
+    _UNICODE
+    NOMINMAX
+    WIN32_LEAN_AND_MEAN
+  )
+else()
+  include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/StuttometerLinuxHardening.cmake)
+endif()
 
 include(FetchContent)
 
@@ -105,20 +113,29 @@ target_include_directories(stuttometer_core
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
-target_link_libraries(stuttometer_core
-  PUBLIC
-    nlohmann_json::nlohmann_json
-    advapi32
-    psapi
-    user32
-  PRIVATE
-    tdh
-    CLI11::CLI11
-)
+if(WIN32)
+  target_link_libraries(stuttometer_core
+    PUBLIC
+      nlohmann_json::nlohmann_json
+      advapi32
+      psapi
+      user32
+    PRIVATE
+      tdh
+      CLI11::CLI11
+  )
+else()
+  include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/StuttometerLinuxCore.cmake)
+endif()
 
 target_compile_features(stuttometer_core PUBLIC cxx_std_20)
 stuttometer_apply_warnings(stuttometer_core)
+if(NOT WIN32)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/StuttometerLinuxCapture.cmake OPTIONAL)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/StuttometerLinuxFuzz.cmake OPTIONAL)
+endif()
 
+if(WIN32)
 # ------------------------------------------------------------------------------
 # Main Executable (CLI): stuttometer
 # ------------------------------------------------------------------------------
@@ -203,6 +220,7 @@ if(WIN32 AND STUTTO_KILL_BEFORE_BUILD)
     COMMENT "Ensuring stuttometer_gui is not locked before linking"
   )
 endif()
+endif() # WIN32
 
 # ------------------------------------------------------------------------------
 # Testing & Verification Targets
@@ -233,6 +251,7 @@ stuttometer_apply_warnings(test_json_schema)
 add_test(NAME test_json_schema COMMAND test_json_schema)
 set_tests_properties(test_json_schema PROPERTIES TIMEOUT 30)
 
+if(WIN32)
 add_executable(test_etw_constants
   tests/test_etw_constants.cpp
 )
@@ -240,7 +259,9 @@ target_link_libraries(test_etw_constants PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_etw_constants)
 add_test(NAME test_etw_constants COMMAND test_etw_constants)
 set_tests_properties(test_etw_constants PROPERTIES TIMEOUT 30)
+endif()
 
+if(WIN32)
 add_executable(test_etw_session
   tests/test_etw_session.cpp
 )
@@ -248,6 +269,7 @@ target_link_libraries(test_etw_session PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_etw_session)
 add_test(NAME test_etw_session COMMAND test_etw_session)
 set_tests_properties(test_etw_session PROPERTIES TIMEOUT 30)
+endif()
 
 add_executable(test_kernel_present_tracking
   tests/test_kernel_present_tracking.cpp
@@ -313,6 +335,7 @@ stuttometer_apply_warnings(test_report_serialization_consistency)
 add_test(NAME test_report_serialization_consistency COMMAND test_report_serialization_consistency)
 set_tests_properties(test_report_serialization_consistency PROPERTIES TIMEOUT 30)
 
+if(WIN32)
 add_executable(test_card_renderer
   tests/test_card_renderer.cpp
   src/gui/card_renderer.cpp
@@ -336,6 +359,7 @@ target_link_libraries(test_card_renderer
 stuttometer_apply_warnings(test_card_renderer)
 add_test(NAME test_card_renderer COMMAND test_card_renderer)
 set_tests_properties(test_card_renderer PROPERTIES TIMEOUT 30)
+endif()
 
 add_executable(test_session_benchmark
   tests/test_session_benchmark.cpp
@@ -394,6 +418,7 @@ stuttometer_apply_warnings(test_async_report_writer)
 add_test(NAME test_async_report_writer COMMAND test_async_report_writer)
 set_tests_properties(test_async_report_writer PROPERTIES TIMEOUT 30)
 
+if(WIN32)
 add_executable(test_gui_helpers
   tests/test_gui_helpers.cpp
   src/gui/sound_cues.cpp
@@ -419,8 +444,9 @@ target_link_libraries(test_gui_helpers
 stuttometer_apply_warnings(test_gui_helpers)
 add_test(NAME test_gui_helpers COMMAND test_gui_helpers)
 set_tests_properties(test_gui_helpers PROPERTIES TIMEOUT 30)
+endif()
 
-
-
-
-
+if(NOT WIN32)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/StuttometerLinuxTests.cmake)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/StuttometerLinuxCaptureTests.cmake)
+endif()

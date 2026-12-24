@@ -1,3 +1,9 @@
+#include "stuttometer/internal/native_path.hpp"
+#include "stuttometer/internal/platform_text.hpp"
+#if !defined(_WIN32)
+#include "linux/cli_options.hpp"
+#include "linux/config_file.hpp"
+#endif
 #include "stuttometer/cli_parser.hpp"
 #include "stuttometer/gui_config.hpp"
 #include "stuttometer/trigger_engine.hpp"
@@ -43,7 +49,7 @@ CLI::Validator make_utf8_existing_file_validator() {
                 return "File does not exist: " + input;
             }
             std::error_code ec;
-            const std::filesystem::path p(utf8_to_utf16(input));
+            const std::filesystem::path p = native_path(input);
             if (!std::filesystem::exists(p, ec) || ec) {
                 return "File does not exist: " + input;
             }
@@ -86,7 +92,7 @@ CliParseResult parse_cli_args(int argc, const char* const* argv, CliConfig& out_
     std::string session_file;
     std::string auto_save_mode = "per_trigger";
     uint32_t max_reports = 0;
-    std::string provider_tier = "standard";
+    std::string provider_tier = DEFAULT_PROVIDER_TIER;
     bool redact = false;
     bool redact_addresses = false;
     bool verbose = false;
@@ -233,7 +239,7 @@ CliParseResult parse_cli_args(int argc, const char* const* argv, CliConfig& out_
        ->group("Output");
 
     // Group: General
-    app.add_option("--tier", provider_tier, "Provider tier: minimal, standard, full (default: standard)")
+    app.add_option("--tier", provider_tier, std::string("Provider tier: minimal, standard, full (default: ") + DEFAULT_PROVIDER_TIER + ")")
        ->group("General");
     app.add_option("-c,--config", config_path, "Load settings from a JSON config file (CLI options override file values)")
        ->check(make_utf8_existing_file_validator())
@@ -256,6 +262,9 @@ CliParseResult parse_cli_args(int argc, const char* const* argv, CliConfig& out_
     app.add_flag("--self-check", run_self_check, "Run non-destructive environment diagnostics & ETW provider checks, then exit")
        ->group("General");
 
+#if !defined(_WIN32)
+    linux_port::adapt_options(app);
+#endif
     try {
         app.parse(argc, argv);
     } catch (const CLI::CallForHelp&) {
@@ -268,6 +277,9 @@ CliParseResult parse_cli_args(int argc, const char* const* argv, CliConfig& out_
         err << e.what() << "\n";
         return CliParseResult::ERROR_USAGE;
     }
+#if !defined(_WIN32)
+    linux_port::warn_about_options(app, err);
+#endif
 
     // Load configuration overlay from JSON config file if specified
     bool has_file_preset = false;
@@ -294,8 +306,18 @@ CliParseResult parse_cli_args(int argc, const char* const* argv, CliConfig& out_
     bool file_preset_fields_suppressed = false;
 
     if (!config_path.empty()) {
-        std::ifstream config_file(std::filesystem::path(utf8_to_utf16(config_path)));
-        if (!config_file.is_open()) {
+#if defined(_WIN32)
+        std::ifstream config_file(native_path(config_path));
+#else
+        std::string config_error;
+        const auto config_text = linux_port::read_config_file(native_path(config_path), config_error);
+        if (!config_text) {
+            err << "[STUTTOMETER] Error: Cannot read config file '" << config_path << "': " << config_error << "\n";
+            return CliParseResult::ERROR_USAGE;
+        }
+        std::istringstream config_file(*config_text);
+#endif
+        if (!config_file) {
             err << "[STUTTOMETER] Error: Failed to open config file: " << config_path << "\n";
             return CliParseResult::ERROR_USAGE;
         }
@@ -303,7 +325,7 @@ CliParseResult parse_cli_args(int argc, const char* const* argv, CliConfig& out_
         nlohmann::json j;
         try {
             config_file >> j;
-        } catch (const nlohmann::json::parse_error& ex) {
+        } catch (const nlohmann::json::exception& ex) {
             err << "[STUTTOMETER] Error: Failed to parse config JSON from '" << config_path << "': " << ex.what() << "\n";
             return CliParseResult::ERROR_USAGE;
         }
@@ -804,7 +826,7 @@ CliParseResult parse_cli_args(int argc, const char* const* argv, CliConfig& out_
             << "--session-file takes precedence and no bundle will be created in --output-dir.\n";
     }
     if (!dump_events_path.empty() && (redact || redact_addresses)) {
-        err << "[STUTTOMETER] Warning: --dump-events writes raw unredacted ETW event records; "
+        err << platform_text("[STUTTOMETER] Warning: --dump-events writes raw unredacted ETW event records; ")
             << "--redact and --redact-addresses do not apply to NDJSON event dumps.\n";
     }
 

@@ -9,6 +9,9 @@
 #include <stuttometer/internal/dxgkrnl_layout.hpp>
 #include "stuttometer/internal/transition_thresholds.hpp"
 #include <nlohmann/json.hpp>
+#if !defined(_WIN32)
+#include "linux/win32_test_shims.hpp"
+#endif
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -392,6 +395,7 @@ static void test_static_trigger_on_pacing_table_exhaustion() {
     std::cout << "  -> Static threshold trigger fallback PASSED.\n";
 }
 
+#if defined(_WIN32)
 static void test_dxgkrnl_task17_flip_parsing_and_dwm_filtering() {
     std::cout << "[TEST] Validating DxgKrnl Task 17 (Event 116) offset parsing & DWM filtering...\n";
 
@@ -469,6 +473,7 @@ static void test_dxgkrnl_task17_flip_parsing_and_dwm_filtering() {
     mgr.set_running_for_test(false);
     std::cout << "  -> DxgKrnl Task 17 offset parsing & DWM filtering PASSED.\n";
 }
+#endif // _WIN32
 
 static void test_display_refresh_query() {
     std::cout << "[TEST] Validating query_display_refresh_info resilience & fallbacks...\n";
@@ -499,6 +504,7 @@ static void test_display_refresh_query() {
     std::cout << "  -> query_display_refresh_info PASSED.\n";
 }
 
+#if defined(_WIN32)
 static void test_dwm_pipeline_high_refresh() {
     std::cout << "[TEST] Validating end-to-end DWM pipeline with 240Hz vblank interval...\n";
 
@@ -1125,6 +1131,7 @@ static void test_session_benchmark_isolated_from_duplicates() {
     std::cout << "  -> SessionBenchmark avg_fps=" << summary.frametimes.avg_fps
               << " (expected ~120 FPS, not 2000+). PASSED.\n";
 }
+#endif // _WIN32
 
 // ============================================================
 // 4.7 — HYBRID adaptive static floor at high refresh
@@ -1461,6 +1468,7 @@ static void test_adaptive_probe_window_coupling() {
     std::cout << "  -> Adaptive probe window coupling (D5) PASSED.\n";
 }
 
+#if defined(_WIN32)
 static void test_dxgi_duplicate_mpo_stop_preserves_canonical_boundary_high_fps() {
     std::cout << "[TEST] Validating duplicate MPO Stop (56) preserves canonical 43-Stop boundary at 333 FPS (C1-3)...\n";
 
@@ -1535,6 +1543,7 @@ static void test_dxgi_duplicate_mpo_stop_preserves_canonical_boundary_high_fps()
     mgr.set_running_for_test(false);
     std::cout << "  -> High-FPS duplicate MPO boundary preservation (baseline=" << baseline_ms << " ms) PASSED.\n";
 }
+#endif // _WIN32
 
 static void test_kernel_frame_stall_benchmark_suppression_and_non_finite() {
     std::cout << "[TEST] Validating on_kernel_frame_stall benchmark ingest, COOLDOWN suppression & non-finite guard (C2-1)...\n";
@@ -1920,6 +1929,7 @@ static void test_dwm_glitch_non_finite_duration_rejected() {
     std::cout << "  -> on_dwm_glitch non-finite duration guard (C2-12) PASSED.\n";
 }
 
+#if defined(_WIN32)
 static void test_dxgkrnl_task68_profiler_suppressed() {
     std::cout << "[TEST] Validating DxgKrnl Task 68 (Profiler, removed per Q6=B) complete suppression...\n";
 
@@ -2000,6 +2010,7 @@ static void test_dxgkrnl_task68_profiler_suppressed() {
     run_case(true, 0); // Task 68 is Profiler (not Present) — removed per Q6=B.
     std::cout << "  -> DxgKrnl Task 68 complete suppression (removed per Q6=B) PASSED.\n";
 }
+#endif // _WIN32
 
 static void test_long_stall_expands_pre_window() {
     std::cout << "[TEST] Verifying long stall (>250ms) expands pre_window_qpc_ (#2)...\n";
@@ -2105,6 +2116,7 @@ static void test_judder_gap_closed_skips_redundant_post_wait() {
     std::cout << "  -> Gap-closed judder immediate FROZEN PASSED.\n";
 }
 
+#if defined(_WIN32)
 static void test_dwm_zero_missed_vblanks_not_filtered() {
     std::cout << "[TEST] Verifying DWM missed_vblanks == 0 does not increment filtered_reports (#12a)...\n";
     const uint64_t qpc_freq = stuttometer::get_qpc_frequency();
@@ -2143,6 +2155,7 @@ static void test_dwm_zero_missed_vblanks_not_filtered() {
     STUTTO_ASSERT(engine.filtered_reports() == 0);
     std::cout << "  -> DWM missed_vblanks == 0 filtering PASSED.\n";
 }
+#endif // _WIN32
 
 static void test_on_report_completed_skip_cooldown() {
     std::cout << "[TEST] Verifying on_report_completed(skip_cooldown=true) returns directly to ARMED (#14a)...\n";
@@ -2209,6 +2222,7 @@ static void test_audio_glitch_burst_aggregation() {
     std::cout << "  -> Audio glitch burst aggregation & cross-cycle isolation PASSED.\n";
 }
 
+#if defined(_WIN32)
 static void test_dxgkrnl_mmioflip_pid0_and_sentinel_filtered() {
     std::cout << "[TEST] DxgKrnl MMIOFlip PID 0 & 0xFFFFFFFF trigger filtering (M-6)...\n";
     stuttometer::FlightRecorder recorder(1024);
@@ -2263,6 +2277,7 @@ static void test_dxgkrnl_mmioflip_pid0_and_sentinel_filtered() {
     STUTTO_ASSERT(engine.suppressed_trigger_count() == 0);
     std::cout << "  -> DxgKrnl MMIOFlip PID 0 & 0xFFFFFFFF trigger filtering PASSED.\n";
 }
+#endif // _WIN32
 
 static void test_monitor_all_cross_pid_gpu_upgrade_isolation() {
     std::cout << "[TEST] Monitor-All cross-PID MMIOFlip non-hijacking (H-2)...\n";
@@ -2360,8 +2375,11 @@ int main() {
         test_dwm_glitch_trigger_attribution();
         test_trigger_engine_single_emission_guarantee();
         test_static_trigger_on_pacing_table_exhaustion();
+#if defined(_WIN32)
         test_dxgkrnl_task17_flip_parsing_and_dwm_filtering();
+#endif
         test_display_refresh_query();
+#if defined(_WIN32)
         test_dwm_pipeline_high_refresh();
         test_dxgi_mpo_standard_interleaving_dedup();
         test_dxgi_interleaved_start_stop_pairing();
@@ -2369,24 +2387,33 @@ int main() {
         test_dxgi_standard_only_path_unchanged();
         test_dxgi_duplicate_not_in_frame_timeline();
         test_session_benchmark_isolated_from_duplicates();
+#endif
         test_hybrid_static_floor_adaptive_high_refresh();
         test_missed_vblank_floors();
         test_adaptive_probe_window_coupling();
+#if defined(_WIN32)
         test_dxgi_duplicate_mpo_stop_preserves_canonical_boundary_high_fps();
+#endif
         test_kernel_frame_stall_benchmark_suppression_and_non_finite();
         test_kernel_gpu_upgrade_in_hybrid_and_dynamic_modes_unwarmed_flip_key();
         test_staged_gpu_payload_isolation_across_cycles_and_non_dxgi_sources();
         test_dwm_glitch_symmetric_suppression_before_vblank_floor();
         test_monitor_all_per_pid_dxgi_isolation_and_eviction();
         test_dwm_glitch_non_finite_duration_rejected();
+#if defined(_WIN32)
         test_dxgkrnl_task68_profiler_suppressed();
+#endif
         test_long_stall_expands_pre_window();
         test_collecting_post_gpu_upgrade_bounded();
         test_judder_gap_closed_skips_redundant_post_wait();
+#if defined(_WIN32)
         test_dwm_zero_missed_vblanks_not_filtered();
+#endif
         test_on_report_completed_skip_cooldown();
         test_audio_glitch_burst_aggregation();
+#if defined(_WIN32)
         test_dxgkrnl_mmioflip_pid0_and_sentinel_filtered();
+#endif
         test_monitor_all_cross_pid_gpu_upgrade_isolation();
         test_vulkan_judder_bypasses_vblank_floor();
         std::cout << ">>> All Kernel Present & GPU Tracking tests PASSED! <<<\n\n";

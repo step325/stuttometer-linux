@@ -702,13 +702,21 @@ static void test_ndjson_rotation_rename_failure_and_io_errors() {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
 
+#ifdef _WIN32
         SetFileAttributesW(ro_path.c_str(), FILE_ATTRIBUTE_READONLY);
+#else
+        std::filesystem::permissions(ro_path, std::filesystem::perms::owner_read, std::filesystem::perm_options::replace);
+#endif
         for (int i = 0; i < 15; ++i) {
             rec.qpc_timestamp = static_cast<uint64_t>(i + 2);
             writer->push(rec);
         }
         writer->stop();
+#ifdef _WIN32
         SetFileAttributesW(ro_path.c_str(), FILE_ATTRIBUTE_NORMAL);
+#else
+        std::filesystem::permissions(ro_path, std::filesystem::perms::owner_write, std::filesystem::perm_options::add);
+#endif
 
         STUTTO_ASSERT(writer->io_errors() > 0);
         STUTTO_ASSERT(writer->dropped_records() > 0);
@@ -735,6 +743,7 @@ static void test_ndjson_rotation_rename_failure_and_io_errors() {
             STUTTO_ASSERT(writer->written_records() >= 1);
         }
 
+#ifdef _WIN32
         struct HandleGuard {
             HANDLE h{INVALID_HANDLE_VALUE};
             ~HandleGuard() {
@@ -753,6 +762,12 @@ static void test_ndjson_rotation_rename_failure_and_io_errors() {
             nullptr
         );
         STUTTO_ASSERT(lock_guard.h != INVALID_HANDLE_VALUE);
+
+#else
+        // POSIX counterpart of the sharing lock: in a read-only directory rename(base, base.1)
+        // fails while reopening the existing file in "ab" mode still succeeds.
+        std::filesystem::permissions(test_dir, std::filesystem::perms::owner_write, std::filesystem::perm_options::remove);
+#endif
 
         // Push enough records (~650 bytes) to trigger first failed rotation while staying < 2 * 512
         for (int i = 0; i < 6; ++i) {
@@ -776,8 +791,12 @@ static void test_ndjson_rotation_rename_failure_and_io_errors() {
         STUTTO_ASSERT(writer->dropped_records() > 0);
 
         // Release lock before inspecting & cleaning up
+#ifdef _WIN32
         CloseHandle(lock_guard.h);
         lock_guard.h = INVALID_HANDLE_VALUE;
+#else
+        std::filesystem::permissions(test_dir, std::filesystem::perms::owner_write, std::filesystem::perm_options::add);
+#endif
 
         const auto rot1 = std::filesystem::path(base_path.wstring() + L".1");
         STUTTO_ASSERT(!std::filesystem::exists(rot1));

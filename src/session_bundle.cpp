@@ -16,6 +16,7 @@
 #include <process.h>
 #else
 #include <unistd.h>
+#include "linux/win32_shims.hpp"
 #endif
 
 namespace stuttometer {
@@ -112,6 +113,23 @@ nlohmann::json serialize_summary_json(const BenchmarkSummary& summary, bool reda
     }
 
     return nlohmann::json::parse(sanitized.to_json(), nullptr, false);
+}
+
+// After a failed write (disk full) the stream would refuse everything and leave a cut line behind:
+// remove what was written of the line and start over with a fresh stream.
+bool append_line(std::ofstream& file, const std::filesystem::path& path, const nlohmann::json& line) {
+    std::error_code size_error;
+    const auto complete_size = std::filesystem::file_size(path, size_error);
+    file << line.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) << '\n';
+    file.flush();
+    if (file.good()) return true;
+
+    file.close();
+    file.clear();
+    std::error_code resize_error;
+    if (!size_error) std::filesystem::resize_file(path, complete_size, resize_error);
+    file.open(path, std::ios::out | std::ios::app);
+    return false;
 }
 
 } // namespace
@@ -244,9 +262,7 @@ bool SessionBundleWriter::write_report(const DiagnosticReport& report, bool reda
         {"type", "report"},
         {"report", reporter.to_json(report, effective_redact, effective_redact ? &remapper_ : nullptr)}
     };
-    file_ << line.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) << '\n';
-    file_.flush();
-    return file_.good();
+    return append_line(file_, path_, line);
 }
 
 bool SessionBundleWriter::write_summary(const BenchmarkSummary& summary) {
@@ -263,9 +279,7 @@ bool SessionBundleWriter::write_summary(const BenchmarkSummary& summary) {
         {"type", "summary"},
         {"summary", std::move(summary_json)}
     };
-    file_ << line.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) << '\n';
-    file_.flush();
-    return file_.good();
+    return append_line(file_, path_, line);
 }
 
 bool SessionBundleWriter::write_cli_summary(uint64_t reports_total, double duration_ms) {
@@ -278,9 +292,7 @@ bool SessionBundleWriter::write_cli_summary(uint64_t reports_total, double durat
         {"reports_total", reports_total},
         {"duration_ms", duration_ms}
     };
-    file_ << line.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) << '\n';
-    file_.flush();
-    return file_.good();
+    return append_line(file_, path_, line);
 }
 
 void SessionBundleWriter::close() {

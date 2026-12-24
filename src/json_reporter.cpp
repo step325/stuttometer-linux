@@ -70,6 +70,10 @@ nlohmann::json JsonReporter::to_json(const DiagnosticReport& report, bool redact
         {"qpc_frequency_hz", report.qpc_frequency != 0 ? report.qpc_frequency : get_qpc_frequency()}
     };
 
+#if !defined(_WIN32)
+    root["environment"]["capture_platform"] = "linux";
+#endif
+
     // Configuration snapshot
     root["configuration"] = {
         {"window_pre_ms", report.window_pre_ms},

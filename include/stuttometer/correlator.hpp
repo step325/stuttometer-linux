@@ -61,6 +61,9 @@ struct ProviderContext {
     uint32_t etw_buffers_lost{0};
     uint32_t etw_events_lost_delta{0};
     uint32_t etw_buffers_lost_delta{0};
+    // False where the platform has no such provider at all: it then does not lower coverage.
+    bool user_dwm_supported{true};
+    bool user_vram_paging_supported{true};
 };
 
 namespace tier_detail {

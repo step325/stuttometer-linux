@@ -14,6 +14,8 @@
 #include "stuttometer/version.hpp"
 #include "stuttometer/constants.hpp"
 #include "stuttometer/internal/gui_constants.hpp"
+#include "stuttometer/internal/native_path.hpp"
+#include "stuttometer/internal/platform_text.hpp"
 #include "stuttometer/internal/process_watcher.hpp"
 #include <iostream>
 #include <iomanip>
@@ -26,6 +28,12 @@
 #if defined(_WIN32)
 #include <fcntl.h>
 #include <io.h>
+#else
+#include "stuttometer/linux/console_ctrl.hpp"
+#include "linux/display_refresh.hpp"
+#include "linux/privileges.hpp"
+#include "linux/report_text.hpp"
+#include "linux/terminal_filter.hpp"
 #endif
 
 static std::atomic<bool> g_stop_requested{false};
@@ -153,6 +161,9 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
     uint32_t max_reports = config.max_reports;
     std::string provider_tier = config.provider_tier;
     bool redact = config.redact;
+#if !defined(_WIN32)
+    stuttometer::linux_port::redact_error_messages(redact);
+#endif
     bool verbose = config.verbose;
     bool quiet = config.quiet;
     std::ostream& info = quiet ? s_null_stream : std::cout;
@@ -172,6 +183,10 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
 
     const bool is_admin = stuttometer::is_running_as_admin();
     if (!is_admin) {
+#if !defined(_WIN32)
+        stuttometer::linux_port::print_privilege_help(std::cerr);
+        return 1;
+#endif
         std::cerr << "\nerror: [STUTTOMETER] Running in Standard (Non-Elevated) Mode.\n";
         std::cerr << "Kernel ETW providers (DPC, ISR, Disk I/O, Context Switches) require Administrator privileges.\n\n";
         std::cerr << "To verify your system ETW providers and environment before elevating, run:\n";
@@ -183,14 +198,14 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
 
     if (!output_dir.empty()) {
         std::error_code ec;
-        std::filesystem::create_directories(std::filesystem::path(stuttometer::utf8_to_utf16(output_dir)), ec);
+        std::filesystem::create_directories(stuttometer::native_path(output_dir), ec);
         if (ec) {
             std::cerr << "error: [STUTTOMETER] Failed to create output directory '" << output_dir << "': " << ec.message() << "\n";
             return 1;
         }
     }
     if (!output_file.empty()) {
-        std::filesystem::path p(stuttometer::utf8_to_utf16(output_file));
+        const std::filesystem::path p = stuttometer::native_path(output_file);
         if (p.has_parent_path()) {
             std::error_code ec;
             std::filesystem::create_directories(p.parent_path(), ec);
@@ -231,7 +246,7 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
             }
         } else {
             ndjson_writer = stuttometer::NdjsonWriter::create_for_file(
-                std::filesystem::path(stuttometer::utf8_to_utf16(dump_events_path)),
+                stuttometer::native_path(dump_events_path),
                 dump_max_mb * 1024 * 1024,
                 dump_max_files,
                 ndjson_ring_cap
@@ -262,7 +277,7 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
         std::cerr << "warn: [STUTTOMETER] Failed to enable SeSystemProfilePrivilege. Kernel trace session may fail or be degraded.\n";
     }
 
-    info << "info: [STUTTOMETER] Initializing Stuttometer v" << stuttometer::TOOL_VERSION << " (Elevated Mode)...\n";
+    info << "info: [STUTTOMETER] Initializing Stuttometer v" << stuttometer::TOOL_VERSION << stuttometer::platform_text(" (Elevated Mode)...\n");
     const uint64_t qpc_freq = stuttometer::get_qpc_frequency();
 
     stuttometer::EtwSessionConfig etw_config = stuttometer::session_helpers::make_etw_config(provider_tier, enable_audio);
@@ -307,6 +322,9 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
         present_threshold_ms = disp_info.vblank_interval_ms;
         trig_config.present_threshold_ms = present_threshold_ms;
     }
+#if !defined(_WIN32)
+    info << "info: [STUTTOMETER] " << stuttometer::linux_impl::describe_refresh_choice() << "\n";
+#else
     if (disp_info.query_succeeded) {
         info << "info: [STUTTOMETER] Auto-detected display refresh: " 
              << disp_info.refresh_rate_hz << " Hz (vblank: " 
@@ -315,6 +333,7 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
         info << "info: [STUTTOMETER] Notice: Display refresh detection unavailable; defaulting to 60.0 Hz ("
              << stuttometer::DEFAULT_60HZ_VBLANK_MS << " ms).\n";
     }
+#endif
     if (config.present_threshold_manual && (present_threshold_ms > stuttometer::VBLANK_WARNING_FACTOR * disp_info.vblank_interval_ms)) {
         info << "info: [STUTTOMETER] Notice: Configured stutter threshold (" 
              << std::fixed << std::setprecision(1) << present_threshold_ms << " ms) is >"
@@ -341,14 +360,14 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
         };
         const bool bundle_ok = !config.session_file.empty()
             ? bundle_writer.open(
-                  std::filesystem::path(stuttometer::utf8_to_utf16(config.session_file)),
+                  stuttometer::native_path(config.session_file),
                   cfg_snap,
                   redact,
                   stuttometer::SessionBundleWriter::DEFAULT_MAX_RETAINED_FILES,
                   false,
                   config.redact_addresses)
             : bundle_writer.open_in_dir(
-                  std::filesystem::path(stuttometer::utf8_to_utf16(output_dir)),
+                  stuttometer::native_path(output_dir),
                   cfg_snap,
                   redact,
                   stuttometer::SessionBundleWriter::DEFAULT_MAX_RETAINED_FILES,
@@ -369,6 +388,10 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
     stuttometer::TriggerEngine trigger_engine(trig_config, qpc_freq);
     stuttometer::EtwSessionManager session_mgr(flight_recorder, trigger_engine, etw_config);
     session_mgr.set_target_pid(trig_config.target_pid);
+#if !defined(_WIN32)
+    session_mgr.set_target_name(trig_config.target_process_name);
+    session_mgr.set_redaction(redact);
+#endif
     session_mgr.prime_sync_time();
     if (ndjson_writer) {
         session_mgr.set_ndjson_writer(ndjson_writer.get());
@@ -378,7 +401,7 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
     if (start_result == stuttometer::SessionStartResult::FAILED) {
         const uint32_t uerr = session_mgr.user_start_error();
         const uint32_t kerr = session_mgr.kernel_start_error();
-        std::cerr << "error: [STUTTOMETER] Failed to start ETW sessions.";
+        std::cerr << stuttometer::platform_text("error: [STUTTOMETER] Failed to start ETW sessions.");
         if (uerr != 0 || kerr != 0) {
             std::cerr << " (";
             if (uerr != 0) {
@@ -399,14 +422,14 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
         }
         return 1;
     } else if (start_result == stuttometer::SessionStartResult::DEGRADED_USER_ONLY) {
-        std::cerr << "warn: [STUTTOMETER] Running in DEGRADED USER-ONLY mode (Kernel ETW session unavailable";
+        std::cerr << stuttometer::platform_text("warn: [STUTTOMETER] Running in DEGRADED USER-ONLY mode (Kernel ETW session unavailable");
         const uint32_t kerr = session_mgr.kernel_start_error();
         if (kerr != 0) {
             std::cerr << ": " << stuttometer::format_etw_start_error(kerr);
         }
-        std::cerr << "). DPC/ISR, Disk I/O, Context Switch, and Page Fault tracking disabled. Run --self-check for diagnostics.\n";
+        std::cerr << stuttometer::platform_text("). DPC/ISR, Disk I/O, Context Switch, and Page Fault tracking disabled. Run --self-check for diagnostics.\n");
     } else if (start_result == stuttometer::SessionStartResult::DEGRADED_KERNEL_ONLY) {
-        std::cerr << "warn: [STUTTOMETER] Running in DEGRADED KERNEL-ONLY mode (User DXGI/Audio session unavailable";
+        std::cerr << stuttometer::platform_text("warn: [STUTTOMETER] Running in DEGRADED KERNEL-ONLY mode (User DXGI/Audio session unavailable");
         const uint32_t uerr = session_mgr.user_start_error();
         if (uerr != 0) {
             std::cerr << ": " << stuttometer::format_etw_start_error(uerr);
@@ -419,7 +442,7 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
         const auto ps = session_mgr.provider_status();
         auto warn_provider = [&info](bool active, bool requested, const char* name) {
             if (requested && !active) {
-                info << "warn: [STUTTOMETER] Notice: " << name << " provider failed to enable.\n";
+                info << "warn: [STUTTOMETER] Notice: " << stuttometer::platform_text(name) << " provider failed to enable.\n";
             }
         };
         warn_provider(ps.dxgi_enabled, etw_config.enable_dxgi, "DXGI");
@@ -538,20 +561,20 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
                     kernel_failure_handled = true;
                     session_mgr.stop_kernel_session();
                     if (session_mgr.is_user_session_active()) {
-                        std::cerr << "warn: [STUTTOMETER] Kernel ETW consumer stopped unexpectedly; "
-                                  << "continuing in DEGRADED USER-ONLY mode (DPC/ISR, Disk I/O, Context Switch, and Page Fault disabled).\n";
+                        std::cerr << stuttometer::platform_text("warn: [STUTTOMETER] Kernel ETW consumer stopped unexpectedly; ")
+                                  << stuttometer::platform_text("continuing in DEGRADED USER-ONLY mode (DPC/ISR, Disk I/O, Context Switch, and Page Fault disabled).\n");
                     }
                 }
                 if (session_mgr.user_consumer_failed() && !user_failure_handled) {
                     user_failure_handled = true;
                     session_mgr.stop_user_session();
                     if (session_mgr.is_kernel_session_active()) {
-                        std::cerr << "warn: [STUTTOMETER] User ETW consumer stopped unexpectedly; "
-                                  << "continuing in DEGRADED KERNEL-ONLY mode (DXGI Present, Audio, DxgKrnl, and DWM disabled).\n";
+                        std::cerr << stuttometer::platform_text("warn: [STUTTOMETER] User ETW consumer stopped unexpectedly; ")
+                                  << stuttometer::platform_text("continuing in DEGRADED KERNEL-ONLY mode (DXGI Present, Audio, DxgKrnl, and DWM disabled).\n");
                     }
                 }
                 if (!session_mgr.is_user_session_active() && !session_mgr.is_kernel_session_active()) {
-                    std::cerr << "error: [STUTTOMETER] All active ETW trace consumers terminated unexpectedly. Stopping monitoring.\n";
+                    std::cerr << stuttometer::platform_text("error: [STUTTOMETER] All active ETW trace consumers terminated unexpectedly. Stopping monitoring.\n");
                     exit_code = 1;
                     break;
                 }
@@ -632,6 +655,9 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
                     };
 
                     auto report = correlator.correlate(snapshot_buffer, trigger_info, qpc_freq, correlate_opts, p_ctx, drops, unpaired_evicts, ins_failures, flight_recorder.total_dropped_events());
+#if !defined(_WIN32)
+                    stuttometer::linux_port::localize_report(report);
+#endif
 
                     const bool transition_suppressed = stuttometer::should_suppress_event_context(report.event_context);
                     guard.skip_cooldown = transition_suppressed;
@@ -660,7 +686,11 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
                         }
                     } else {
                         with_info_stream([&](std::ostream& os) {
+#if defined(_WIN32)
                             reporter.print_console_summary(report, os, redact);
+#else
+                            stuttometer::linux_port::print_report_summary(reporter, report, os, redact);
+#endif
                         });
 
                         const bool has_disk_outputs = !output_file.empty() ||
@@ -684,12 +714,12 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
                                                                         &bundle_writer]() {
                                 if (!output_file.empty()) {
                                     // Standalone overwritten --output file uses a fresh local remapper (nullptr)
-                                    if (!reporter.save_to_file(report_copy, std::filesystem::path(stuttometer::utf8_to_utf16(output_file)), redact)) {
+                                    if (!reporter.save_to_file(report_copy, stuttometer::native_path(output_file), redact)) {
                                         std::cerr << "error: [STUTTOMETER] Failed to write report to '" << output_file << "'\n";
                                     }
                                 }
                                 if (!export_csv_path.empty()) {
-                                    if (!stuttometer::csv::export_to_file(report_copy, std::filesystem::path(stuttometer::utf8_to_utf16(export_csv_path)))) {
+                                    if (!stuttometer::csv::export_to_file(report_copy, stuttometer::native_path(export_csv_path))) {
                                         std::cerr << "error: [STUTTOMETER] Failed to export CSV to '" << export_csv_path << "'\n";
                                     }
                                 }
@@ -700,7 +730,7 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
                                 }
                                 if (!output_dir.empty() && auto_save_mode == "per_trigger") {
                                     stuttometer::session_helpers::save_per_trigger_reports(
-                                        report_copy, std::filesystem::path(stuttometer::utf8_to_utf16(output_dir)), seq_idx, current_qpc, redact, reporter,
+                                        report_copy, stuttometer::native_path(output_dir), seq_idx, current_qpc, redact, reporter,
                                         "error: [STUTTOMETER] ", redact ? &per_trigger_remapper : nullptr);
                                 }
                             });
@@ -791,6 +821,14 @@ int wmain(int argc, wchar_t** argv) {
 }
 #else
 int main(int argc, char** argv) {
+    using namespace stuttometer::linux_port;
+    const TerminalFilter clean_output(std::cout, TerminalContent::REPORTS);
+    const TerminalFilter clean_errors(std::cerr, TerminalContent::ERRORS);
+    redact_error_messages(has_redact_option(argc, argv));  // mistakes in the options are reported too
+    // Before anything else: load the BPF programs, then give up root for good.
+    if (const auto exit_code = bootstrap_privileges(argc, argv)) {
+        return *exit_code;
+    }
     return run_stuttometer_cli(argc, argv);
 }
 #endif

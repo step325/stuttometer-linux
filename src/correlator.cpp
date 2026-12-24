@@ -15,6 +15,10 @@
 #include <atomic>
 #include <unordered_map>
 
+#if !defined(_WIN32)
+#include "linux/win32_shims.hpp"
+#endif
+
 namespace stuttometer {
 
 namespace detail {
@@ -178,8 +182,8 @@ constexpr std::array<HypothesisTagEntry, 15> kHypothesisTagTable = {{
     chk(ctx.kernel_dpc_active);
     chk(ctx.kernel_cswitch_active);
     chk(ctx.kernel_disk_active);
-    chk(ctx.user_dwm_active);
-    chk(ctx.user_vram_paging_active);
+    if (ctx.user_dwm_supported) chk(ctx.user_dwm_active);
+    if (ctx.user_vram_paging_supported) chk(ctx.user_vram_paging_active);
 
     return (total > 0) ? (static_cast<double>(active) / total) : 0.0;
 }

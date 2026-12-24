@@ -1,0 +1,11 @@
+# ThreadSanitizer suppressions for seqlock patterns that are intentional upstream.
+# TSan does not model std::atomic_thread_fence, so a validated seqlock read still
+# looks like a race. Keep every entry to one function; never suppress a whole file.
+
+# FixedInFlightTable::lookup (include/stuttometer/fixed_table.hpp) copies the value
+# without owning the slot, while insert() writes it. The reader accepts the copy only
+# if the slot sequence is even, unchanged after an acquire fence, and the slot is still
+# VALID with the same key. Writers own the slot (CAS to STATE_WRITING), so a report
+# between two writers, which would be a real bug, is not matched by this entry.
+# race_top: only when lookup itself performs one of the two accesses.
+race_top:stuttometer::FixedInFlightTable<*>::lookup

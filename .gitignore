@@ -76,3 +76,7 @@ __pycache__/
 
 # Local personal notes
 improvements.txt
+
+# Linux build directories
+build-linux*/
+*.profraw

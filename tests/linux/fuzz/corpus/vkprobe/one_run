@@ -1,0 +1,6 @@
+stt-vkprobe 1
+gpu Fake GPU
+site 1 39 100 4096 /usr/lib/a b.so
+site 4 39 100 8192 /usr/lib/a b.so
+site 1 39 200 64 /usr/lib/c.so
+end

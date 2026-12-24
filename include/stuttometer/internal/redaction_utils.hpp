@@ -3,6 +3,9 @@
 #include "stuttometer/correlator.hpp"
 #include "stuttometer/privilege_utils.hpp"
 #include "stuttometer/internal/id_remapper.hpp"
+#if !defined(_WIN32)
+#include "stuttometer/linux/redaction_linux.hpp"
+#endif
 
 #include <string>
 #include <string_view>
@@ -13,6 +16,10 @@ namespace stuttometer {
 
 inline std::string redact_paths_and_usernames_in_text_with_user(std::string_view text, std::string_view username) {
     if (text.empty()) return {};
+#if !defined(_WIN32)
+    const std::string linux_text = linux_impl::prepare_redaction(text, username);
+    text = linux_text;
+#endif
 
     std::string result;
     result.reserve(text.size());

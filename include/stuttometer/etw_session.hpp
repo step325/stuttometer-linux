@@ -10,10 +10,12 @@
 #include <cstdint>
 #include <cstring>
 #include <ostream>
+#if defined(_WIN32)
 #include <windows.h>
 #include <cguid.h>
 #include <evntrace.h>
 #include <evntcons.h>
+#endif
 
 #include "event_types.hpp"
 #include "constants.hpp"
@@ -28,6 +30,7 @@
 
 namespace stuttometer {
 
+#if defined(_WIN32)
 inline constexpr GUID DXGI_PROVIDER_GUID = {
     0xCA11C036, 0x0102, 0x4A2D, { 0xA6, 0xAD, 0xF0, 0x3C, 0xFE, 0xD5, 0xD3, 0xC9 }
 };
@@ -93,6 +96,7 @@ inline constexpr GUID KERNEL_MEMORY_PROVIDER_GUID = {
 inline constexpr GUID KERNEL_PROCESS_PROVIDER_GUID = {
     0x22FB2CD6, 0x0E7B, 0x422B, { 0xA0, 0xC7, 0x2F, 0xAD, 0x1F, 0xD0, 0xE7, 0x16 }
 };
+#endif
 
 enum class SessionStartResult {
     SUCCESS              = 0,
@@ -155,7 +159,9 @@ struct AntimalwarePathEntry {
     uint64_t timestamp_qpc{0}; // Stop event QPC timestamp for exact freshness validation
     wchar_t  path[260]{};      // Null-terminated UTF-16 scan path
 };
+#if defined(_WIN32) // 16-bit wchar_t
 static_assert(sizeof(AntimalwarePathEntry) == 536, "AntimalwarePathEntry must be 536 bytes");
+#endif
 static_assert(std::is_trivially_copyable_v<AntimalwarePathEntry>, "AntimalwarePathEntry must be trivially copyable");
 
 struct PsoInFlight {
@@ -372,6 +378,7 @@ static inline uint64_t make_pso_key(uint32_t tid, uint64_t pso_ptr) noexcept {
     return (k != 0) ? k : 0xDEADBEEFCAFE0001ULL;
 }
 
+#if defined(_WIN32)
 // SplitMix64-based 64-bit key derivation for ETW ActivityId GUIDs
 // (used to pair Start/Stop events without a full GUID hash map). Stable across versions.
 [[nodiscard]] inline uint64_t activity_id_to_key(const GUID& guid) noexcept {
@@ -386,6 +393,7 @@ static inline uint64_t make_pso_key(uint32_t tid, uint64_t pso_ptr) noexcept {
     k ^= k >> 31;
     return (k == 0) ? 1ULL : k;
 }
+#endif
 
 // SplitMix64-based nonzero token hash for AntimalwarePathEntry keys (0 is reserved for "absent").
 [[nodiscard]] inline uint64_t hash_antimalware_scan_key(uint64_t k) noexcept {
@@ -426,6 +434,7 @@ struct ProviderStatus {
 
 class NdjsonWriter;
 
+#if defined(_WIN32)
 class EtwSessionManager : public AntimalwarePathResolver {
 public:
     EtwSessionManager(
@@ -771,6 +780,7 @@ private:
     internal::SetAssociativeCache<LastPresentEntry, 2048, 8> last_present_table_;
     internal::SetAssociativeCache<LastFlipEntry, 2048, 8> last_flip_table_;
 };
+#endif // _WIN32 (the Linux class is defined in linux/capture_session.hpp)
 
 // Formats a Win32 ETW StartTraceW error code into a concise user-facing description.
 std::string format_etw_start_error(uint32_t win32_err);
@@ -786,3 +796,7 @@ bool parse_stuttometer_session_pid(std::wstring_view session_name, uint32_t& out
 bool run_environment_self_check(std::ostream& out);
 
 } // namespace stuttometer
+
+#if !defined(_WIN32)
+#include "linux/capture_session.hpp"
+#endif

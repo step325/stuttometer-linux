@@ -1,11 +1,14 @@
 #include "stuttometer/internal/process_watcher.hpp"
+#if defined(_WIN32)
 #include <windows.h>
 #include <tlhelp32.h>
 #include <cwctype>
+#endif
 #include <chrono>
 
 namespace stuttometer {
 
+#if defined(_WIN32)
 bool ProcessWatcher::prepare_target(std::string_view target_process) {
     if (target_process.empty() || target_process.size() > 32768) {
         target_wide_.clear();
@@ -57,6 +60,8 @@ bool ProcessWatcher::prepare_target(std::string_view target_process) {
     return true;
 }
 
+#endif // _WIN32
+
 void ProcessWatcher::start(std::string target_process, WatcherCallbacks callbacks, bool exact_match_only, uint32_t initial_attached_pid) {
     std::lock_guard<std::mutex> lock(watcher_mutex_);
     stop_locked();
@@ -94,6 +99,7 @@ void ProcessWatcher::stop_locked() {
     is_running_.store(false, std::memory_order_release);
 }
 
+#if defined(_WIN32)
 std::optional<uint32_t> ProcessWatcher::try_find_target_pid_snapshot(uint32_t preferred_pid) const noexcept {
     if (target_wide_.empty()) {
         return 0;
@@ -196,6 +202,8 @@ std::optional<uint32_t> ProcessWatcher::try_find_target_pid_snapshot(uint32_t pr
     if (best_substr_pid != 0) return best_substr_pid;
     return 0;
 }
+
+#endif // _WIN32
 
 uint32_t ProcessWatcher::find_target_pid_snapshot() const noexcept {
     return try_find_target_pid_snapshot().value_or(0);

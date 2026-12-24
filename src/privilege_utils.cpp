@@ -1,7 +1,13 @@
 #include "stuttometer/privilege_utils.hpp"
+#if defined(_WIN32)
 #include <windows.h>
 #include <tlhelp32.h>
 #include <psapi.h>
+#else
+#include "linux/platform_internal.hpp"
+#include <cctype>
+#include <cstring>
+#endif
 #include <algorithm>
 #include <unordered_map>
 #include <mutex>
@@ -11,6 +17,7 @@
 
 namespace stuttometer {
 
+#if defined(_WIN32)
 bool is_running_as_admin() {
     BOOL is_admin = FALSE;
     PSID admin_group = nullptr;
@@ -98,6 +105,8 @@ uint64_t get_current_qpc() {
     return static_cast<uint64_t>(counter.QuadPart);
 }
 
+#endif // _WIN32
+
 double qpc_delta_to_ms(uint64_t delta_qpc, uint64_t qpc_freq) {
     if (qpc_freq == 0) return 0.0;
     return (static_cast<double>(delta_qpc) * 1000.0) / static_cast<double>(qpc_freq);
@@ -136,6 +145,7 @@ bool matches_process_name(std::string_view actual, std::string_view target) noex
     return equals_case_insensitive(actual, std::string_view(buf, target.size() + 4));
 }
 
+#if defined(_WIN32)
 std::string utf16_to_utf8(std::wstring_view wstr) {
     if (wstr.empty()) return {};
     int size_needed = WideCharToMultiByte(CP_UTF8, 0, wstr.data(), static_cast<int>(wstr.size()), nullptr, 0, nullptr, nullptr);
@@ -153,6 +163,8 @@ std::wstring utf8_to_utf16(std::string_view str) {
     MultiByteToWideChar(CP_UTF8, 0, str.data(), static_cast<int>(str.size()), result.data(), size_needed);
     return result;
 }
+
+#endif // _WIN32
 
 DriverSymbolResolver::DriverSymbolResolver() {
     refresh(true);
@@ -173,6 +185,7 @@ void DriverSymbolResolver::refresh_locked(bool force) const {
             return; // Rate-limit: avoid spamming EnumDeviceDrivers more than once per 5 seconds
         }
     }
+#if defined(_WIN32)
     DWORD cb_needed = 0;
     std::vector<LPVOID> drivers(1024);
 
@@ -200,6 +213,10 @@ void DriverSymbolResolver::refresh_locked(bool force) const {
             new_drivers->push_back(std::move(entry));
         }
     }
+
+#else
+    auto new_drivers = std::make_shared<std::vector<DriverEntry>>(linux_impl::load_kernel_modules());
+#endif
 
     // Sort descending by base address for binary search
     std::sort(new_drivers->begin(), new_drivers->end(), [](const DriverEntry& a, const DriverEntry& b) {
@@ -283,6 +300,7 @@ std::string DriverSymbolResolver::resolve_driver_name(uint64_t routine_address) 
     return "unknown_kernel_address";
 }
 
+#if defined(_WIN32)
 static bool query_process_image_path_w(HANDLE h_proc, std::wstring& out_path) {
     if (!h_proc) return false;
     DWORD cap = MAX_PATH;
@@ -620,14 +638,22 @@ uint32_t resolve_process_name_to_pid(const std::string& process_name) {
     return resolved_pid;
 }
 
+#endif // _WIN32
+
 void rotate_directory_by_prefix(
     const std::filesystem::path& dir,
     const std::string& filename_prefix,
     const std::string& extension,
     size_t max_count
 ) {
+#if defined(_WIN32)
     const std::wstring prefix_w = utf8_to_utf16(filename_prefix);
     const std::wstring ext_w = utf8_to_utf16(extension);
+#else
+    // Native paths are bytes: compare without a round trip through wchar_t.
+    const std::string& prefix_w = filename_prefix;
+    const std::string& ext_w = extension;
+#endif
     if ((!filename_prefix.empty() && prefix_w.empty()) || (!extension.empty() && ext_w.empty())) {
         return;
     }
@@ -643,7 +669,7 @@ void rotate_directory_by_prefix(
     for (; !dir_ec && it != end; it.increment(dir_ec)) {
         std::error_code ec;
         if (it->is_regular_file(ec) && !ec && it->path().extension().native() == ext_w) {
-            const std::wstring fname_native = it->path().filename().native();
+            const auto fname_native = it->path().filename().native();
             if (fname_native.rfind(prefix_w, 0) == 0) {
                 auto mtime = it->last_write_time(ec);
                 if (!ec) {
@@ -663,6 +689,7 @@ void rotate_directory_by_prefix(
     }
 }
 
+#if defined(_WIN32)
 DisplayRefreshInfo query_display_refresh_info(uint32_t target_pid) noexcept {
     DisplayRefreshInfo info{};
     info.refresh_rate_hz = 60.0;
@@ -754,5 +781,7 @@ std::string get_current_username() {
     return {};
 #endif
 }
+
+#endif // _WIN32
 
 } // namespace stuttometer

@@ -1,0 +1,2 @@
+# Coverage of the option library only slows fuzz_config_cli down; our own code stays covered.
+fun:*N3CLI*

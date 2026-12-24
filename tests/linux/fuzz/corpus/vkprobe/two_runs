@@ -1,0 +1,10 @@
+stt-vkprobe 1
+gpu A
+site 1 39 100 4096 /a
+end
+stt-vkprobe 1
+gpu A
+gpu B
+site 5 39 100 4096 /a
+site 1 39 300 64 /d
+end

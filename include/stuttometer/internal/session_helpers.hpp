@@ -14,6 +14,7 @@
 #include "stuttometer/csv_exporter.hpp"
 #include "stuttometer/etw_session.hpp"
 #include "stuttometer/flight_recorder.hpp"
+#include "stuttometer/internal/native_path.hpp"
 #include "stuttometer/json_reporter.hpp"
 #include "stuttometer/ndjson_writer.hpp"
 #include "stuttometer/privilege_utils.hpp"
@@ -36,7 +37,11 @@ namespace stuttometer::session_helpers {
     etw_config.enable_antimalware = !minimal;
     etw_config.enable_d3d12 = !minimal;
     etw_config.enable_kernel_memory = !minimal;
+#if defined(_WIN32)
     return etw_config;
+#else
+    return linux_port::without_absent_providers(etw_config);
+#endif
 }
 
 template <typename ConfigT>
@@ -84,6 +89,10 @@ template <typename ConfigT>
     p_ctx.kernel_memory_active = user_active && etw_config.enable_kernel_memory && status.kernel_memory_enabled;
     p_ctx.etw_events_lost = events_lost;
     p_ctx.etw_buffers_lost = buffers_lost;
+#if !defined(_WIN32)
+    p_ctx.user_dwm_supported = false;
+    p_ctx.user_vram_paging_supported = false;
+#endif
     return p_ctx;
 }
 
@@ -134,7 +143,7 @@ inline void save_per_trigger_reports(
     if (reporter.save_to_file(report, dir / json_name, redact, remapper)) {
         rotate_directory_by_prefix(dir, "stutto_report_", ".json", 100);
     } else {
-        std::cerr << log_prefix << "Failed to write report to '" << utf16_to_utf8((dir / json_name).native()) << "'\n";
+        std::cerr << log_prefix << "Failed to write report to '" << path_text(dir / json_name) << "'\n";
     }
     const std::string csv_name = "stutto_pacing_" + std::to_string(report_count + 1) + "_" + std::to_string(current_qpc) + ".csv";
     if (csv::export_to_file(report, dir / csv_name)) {
