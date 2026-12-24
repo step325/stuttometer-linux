@@ -79,15 +79,57 @@ chmod 755 "$work/fake/id"
 run env PATH="$work/fake:$PATH" "$archive/install.sh"
 check "root: refused" "1 yes ./.bashrc" "$rc $(says root) $(installed)"
 
-# The launcher is not in the archive yet: with it, its menu entry is installed too.
-echo launcher >"$archive/stuttometer-launcher"
-echo entry >"$archive/stuttometer-launcher.desktop"
+# The launcher uses the Qt of the system: it is installed only where it starts. A script stands for it.
+menu="$HOME/.local/share/applications/stuttometer-launcher.desktop"
+make_launcher() { # text command
+    printf '#!/bin/sh\n# %s\n%s\n' "$1" "$2" >"$archive/stuttometer-launcher"
+}
+cp -- "$source_dir/packaging/linux/stuttometer-launcher.desktop" "$archive/"
+missing="$archive/stuttometer-launcher: error while loading shared libraries: libQt6Widgets.so.6: cannot open"
+make_launcher old "echo '$missing' >&2; exit 127"
 make_archive four
 run "$archive/install.sh"
-check "launcher" "0 launcher entry" \
-    "$rc $(cat "$bin/stuttometer-launcher" "$HOME/.local/share/applications/stuttometer-launcher.desktop" | paste -sd' ')"
-check "launcher: modes" "755 644" \
-    "$(stat -c %a "$bin/stuttometer-launcher" "$HOME/.local/share/applications/stuttometer-launcher.desktop" | paste -sd' ')"
+check "launcher that does not start: the rest is installed" \
+    "0 ./.bashrc ./.local/bin/stuttometer ./.local/bin/stuttometer-vkprobe ./.local/share/stuttometer/installed" "$rc $(installed)"
+check "launcher that does not start: one line says why" "1 yes" \
+    "$(grep -c launcher <<<"$out") $(says "(error while loading shared libraries: libQt6Widgets.so.6: cannot open)")"
+
+# It must start with the libraries that the menu will find, not with those of this terminal.
+make_launcher new '[ "$*" = --version ] && [ -z "$LD_LIBRARY_PATH$LD_PRELOAD" ]'
+make_archive four
+run env LD_LIBRARY_PATH=/nowhere "$archive/install.sh"
+check "launcher" "0 755 644" "$rc $(stat -c %a "$bin/stuttometer-launcher" "$menu" | paste -sd' ')"
+check "launcher: the menu entry does not need PATH" "Exec=\"$bin/stuttometer-launcher\"" "$(grep ^Exec= "$menu")"
+check "launcher: the rest of the entry is unchanged" "$(grep -v ^Exec= "$archive/stuttometer-launcher.desktop")" "$(grep -v ^Exec= "$menu")"
+run "$archive/install.sh"
+check "launcher: again" "0 yes" "$rc $(says "replaced $menu")"
+make_launcher old "exit 1"
+make_archive four
+run "$archive/install.sh"
+check "launcher that no longer starts: the old one stays" "0 yes 1" \
+    "$rc $(says "The one installed before is still there") $(grep -c '# new' "$bin/stuttometer-launcher")"
+
+# The launcher refuses to start a program that others can replace, so new folders are closed to them.
+run "$archive/install.sh" --uninstall
+check "uninstall" "0 ./.bashrc" "$rc $(installed)"
+make_launcher new "exit 0"
+make_archive four
+rm -r "$HOME/.local"
+(umask 002 && "$archive/install.sh" >/dev/null)
+check "umask 002: folders" "755 755" "$(stat -c %a "$HOME/.local" "$bin" | paste -sd' ')"
+chmod g+w "$bin"
+run "$archive/install.sh"
+check "folder that others can change: said, not changed" "0 yes 775" "$rc $(says "chmod go-w $bin") $(stat -c %a "$bin")"
+
+# A home with every character that has a meaning in a menu entry, read back by the parser of the desktop.
+odd="$work/a b\"c\`d\$e\\f%g"
+mkdir "$odd"
+run env HOME="$odd" "$archive/install.sh"
+check "odd home: escaped" "0 Exec=\"$work/a b\\\\\"c\\\\\`d\\\\\$e\\\\\\\\f%%g/.local/bin/stuttometer-launcher\"" \
+    "$rc $(grep ^Exec= "$odd/.local/share/applications/stuttometer-launcher.desktop")"
+run env HOME="$odd" "$archive/install.sh" --uninstall
+check "odd home: uninstall" "0 " "$rc $(find "$odd" -type f)"
+
 run "$archive/install.sh" --uninstall
 check "uninstall" "0 ./.bashrc" "$rc $(installed)"
 run "$archive/install.sh" --uninstall
