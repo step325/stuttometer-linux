@@ -48,6 +48,8 @@ private = [e for e in events if e.get("cat") in ("CSWITCH", "DXGI", "PAGE_FAULT"
 checks.that("nothing recorded about a foreign process", not private, private[:3])
 checks.that("output belongs to the user", (out / "owner.txt").read_text().split() == ["1000", "1000", "600"],
             (out / "owner.txt").read_text().strip())
+descriptors = (out / "descriptors.txt").read_text()
+checks.that("descriptors of the running capture listed", "foreign.log" in descriptors, descriptors[-400:])
 checks.that("inherited descriptors closed", (out / "inherited.txt").read_text().strip() == "0",
             (out / "inherited.txt").read_text().strip())
 checks.that("output directory is private", (out / "dir_mode.txt").read_text().strip() == "700")

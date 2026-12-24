@@ -36,7 +36,8 @@ foreign=$!
     >"$VM_OUT/foreign.log" 2>&1 17</etc/passwd &
 capture=$!
 wait_for "belongs to another user" "$VM_OUT/foreign.log"
-ls -l "/proc/$capture/fd" >"$VM_OUT/descriptors.txt"
+# The program is still closing descriptors: one that is gone before it is read makes ls fail, and is not a finding.
+ls -l "/proc/$capture/fd" >"$VM_OUT/descriptors.txt" 2>/dev/null || true
 grep -c /etc/passwd "$VM_OUT/descriptors.txt" >"$VM_OUT/inherited.txt" || true
 stat -c %a /tmp/player/reports >"$VM_OUT/dir_mode.txt"
 kill -TERM "$capture"
