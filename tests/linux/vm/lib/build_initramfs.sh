@@ -29,6 +29,8 @@ base_file() { # path
 }
 
 # What "ldd" says, or its equivalent with the loader and the libraries of the root filesystem.
+# That loader runs here, on the host, as you: give --rootfs-from only a root filesystem you would
+# also run as a container, such as an official image pinned by digest.
 list_libs() { # elf
     local dirs="$BASE_ROOT/usr/lib/x86_64-linux-gnu:$BASE_ROOT/usr/lib64:$BASE_ROOT/usr/lib"
     if [[ -z "$BASE_ROOT" ]]; then
@@ -55,6 +57,11 @@ find_tool() { # name; the path it has in the guest's base
 # Copies a file (following symlinks) to the same path inside the image.
 copy_host_file() { # root path
     local root="$1" path="$2"
+    # The path comes from the output of a loader: one that climbs would be written outside the image.
+    if [[ "$path" != /* || "/$path/" == *"/../"* ]]; then
+        echo "run_in_vm: refusing the library path $path" >&2
+        return 1
+    fi
     case "$path" in
         /lib/* | /lib64/* | /bin/* | /sbin/*) path="/usr$path" ;;
     esac
@@ -74,7 +81,7 @@ copy_libs_of() { # root elf skip_prefix
     fi
     while IFS= read -r lib; do
         [[ -n "$skip" && "$lib" == "$skip"/* ]] && continue
-        copy_host_file "$root" "${lib#"$BASE_ROOT"}"
+        copy_host_file "$root" "${lib#"$BASE_ROOT"}" || return 1
     done < <(awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^\//) { print $i; break } }' <<<"$report")
 }
 

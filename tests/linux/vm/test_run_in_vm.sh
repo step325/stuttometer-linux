@@ -116,5 +116,15 @@ for target in script group; do
 done
 set +m
 
+# A library path that climbs out of the image is refused: it would be written on the host.
+escape="$( (
+    # shellcheck source=lib/build_initramfs.sh
+    source "$here/lib/build_initramfs.sh"
+    mkdir -p "$work/image/usr/lib"
+    copy_host_file "$work/image" /usr/lib/../../../etc/passwd 2>/dev/null && echo copied || echo refused
+) )"
+check "path out of the image" "refused not-written" \
+    "$escape $([[ -e "$work/etc/passwd" ]] && echo written || echo not-written)"
+
 echo "failures: $failures"
 ((failures == 0))
