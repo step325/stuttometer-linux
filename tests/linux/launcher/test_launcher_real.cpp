@@ -73,6 +73,16 @@ private slots:
         }
     }
 
+    // install.sh starts it like this to learn whether it can run here: no display, and it must end by itself.
+    void prints_its_version_without_a_display() {
+        qputenv("QT_QPA_PLATFORM", "none-of-them");
+        const Result launcher = run(STT_LAUNCHER, {"--version"}), program = run(STT_REAL_STUTTOMETER, {"--version"});
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+        QVERIFY2(launcher.exit_code == 0, launcher.errors.constData());
+        QVERIFY(program.output.startsWith("Stuttometer v"));
+        QCOMPARE(launcher.output, program.output);
+    }
+
     // Root of a user namespace only: no privilege on this system.
     void does_not_run_as_root() {
         if (run("unshare", {"-r", "true"}).exit_code != 0) QSKIP("this system has no user namespaces for users");
