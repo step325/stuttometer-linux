@@ -82,6 +82,11 @@ static uint64_t any_code_offset(const std::string& path) {
     return 0;
 }
 
+static ProbeGuard clear_guard() {
+    const auto clear = [](uint32_t) { return GameInspection{.verdict = AntiCheatVerdict::NONE_RECOGNIZED}; };
+    return {clear, clear, [](uint32_t) { return std::string("same"); }};
+}
+
 static void test_binder() {
     std::vector<Placed> placed;
     int alive = 0;
@@ -92,7 +97,7 @@ static void test_binder() {
         return std::shared_ptr<void>(&alive, [](void* count) { --*static_cast<int*>(count); });
     };
     Child game(LIB_DIR + "/libfakevulkan.so");
-    TargetBinder binder(getuid(), true, attach);
+    TargetBinder binder(getuid(), true, attach, clear_guard());
     binder.scan();
     STUTTO_ASSERT(placed.empty());  // nothing before bind
 
@@ -134,14 +139,14 @@ static void test_binder_refusals() {
         return nullptr;
     };
     Child game(LIB_DIR + "/libfakevulkan.so");
-    TargetBinder stranger(getuid() + 1, true, never);
+    TargetBinder stranger(getuid() + 1, true, never, clear_guard());
     STUTTO_ASSERT(stranger.bind(game.pid()) == BindResult::FOREIGN_USER);
     stranger.scan();
     if (getuid() != 0) {
-        TargetBinder own(getuid(), true, never);
+        TargetBinder own(getuid(), true, never, clear_guard());
         STUTTO_ASSERT(own.bind(1) == BindResult::FOREIGN_USER);
     }
-    TargetBinder gone(getuid(), true, never);
+    TargetBinder gone(getuid(), true, never, clear_guard());
     const uint32_t pid = game.pid();
     game.stop();
     STUTTO_ASSERT(gone.bind(pid) == BindResult::GONE);
@@ -160,7 +165,7 @@ static void test_binder_stale_driver(const std::string& dir) {
     TargetBinder binder(getuid(), true, [&](int, int, const CallSite& site) {
         placed.push_back(site.api);
         return std::make_shared<int>(0);
-    });
+    }, clear_guard());
     STUTTO_ASSERT(binder.bind(game.pid()) == BindResult::BOUND);
     DriverOffsets drivers = driver_offsets(any_code_offset(dir + "/libfake_icd.so"));
     struct stat info {};
@@ -182,10 +187,71 @@ static void test_binder_options() {
         return std::make_shared<int>(0);
     };
     Child game(LIB_DIR + "/libfakevulkan.so");
-    TargetBinder frames_only(getuid(), false, attach);
+    TargetBinder frames_only(getuid(), false, attach, clear_guard());
     STUTTO_ASSERT(frames_only.bind(game.pid()) == BindResult::BOUND);
     frames_only.scan();
     STUTTO_ASSERT(placed.size() == 2);  // present and vkGetDeviceProcAddr, no pipelines
+}
+
+// The guard decides: nothing is placed before it says yes, and all is removed when it says no.
+static void test_binder_guard() {
+    const GameInspection clear{.verdict = AntiCheatVerdict::NONE_RECOGNIZED};
+    const GameInspection found{.verdict = AntiCheatVerdict::ANTI_CHEAT, .findings = {{"BattlEye", EvidenceKind::MODULE, "x"}}};
+    const GameInspection unclear{.verdict = AntiCheatVerdict::UNDETERMINED, .reason = "r"};
+    GameInspection at_bind = found, later = clear;
+    std::string program = "a";
+    int alive = 0, inspections = 0;
+    const auto attach = [&alive](int, int, const CallSite&) {
+        ++alive;
+        return std::shared_ptr<void>(&alive, [](void* count) { --*static_cast<int*>(count); });
+    };
+    const ProbeGuard guard{[&](uint32_t) { ++inspections; return at_bind; }, [&](uint32_t) { return later; },
+                           [&](uint32_t) { return program; }};
+    Child game(LIB_DIR + "/libfakevulkan.so");
+    TargetBinder binder(getuid(), true, attach, guard);
+    const auto refused = [&](AntiCheatVerdict verdict) {
+        binder.scan();
+        for (const FileMapping& mapping : read_mappings(game.pid())) {
+            binder.on_function_address(game.pid(), STT_API_VK_PRESENT, mapping.start);
+        }
+        return alive == 0 && !binder.recheck() && binder.probe_count() == 0 && binder.refusal().verdict == verdict;
+    };
+    STUTTO_ASSERT(binder.bind(game.pid()) == BindResult::REFUSED && refused(AntiCheatVerdict::ANTI_CHEAT));
+    at_bind = unclear;
+    STUTTO_ASSERT(binder.bind(game.pid()) == BindResult::REFUSED && refused(AntiCheatVerdict::UNDETERMINED));
+
+    for (const auto& [verdict, path] : {std::pair(found, 0), std::pair(unclear, 1), std::pair(found, 2)}) {
+        at_bind = later = clear;
+        STUTTO_ASSERT(binder.bind(game.pid()) == BindResult::BOUND && binder.refusal().allows_probes());
+        binder.scan();
+        STUTTO_ASSERT(alive == 4);
+        later = verdict;  // loaded while the game runs
+        if (path == 0) binder.recheck();
+        if (path == 1) binder.scan();
+        if (path == 2) binder.on_function_address(game.pid(), STT_API_VK_PRESENT, 0x1000);
+        STUTTO_ASSERT_MSG(alive == 0, path);
+        STUTTO_ASSERT(refused(verdict.verdict));
+    }
+
+    // The process starts another program: the whole check again, without probes meanwhile.
+    at_bind = later = clear;
+    STUTTO_ASSERT(binder.bind(game.pid()) == BindResult::BOUND);
+    binder.scan();
+    inspections = 0;
+    program = "b";
+    STUTTO_ASSERT(binder.recheck() && alive == 0 && inspections == 1);
+    binder.scan();
+    STUTTO_ASSERT(alive == 4 && inspections == 1);
+    program = "c";
+    at_bind = found;
+    STUTTO_ASSERT(!binder.recheck() && refused(AntiCheatVerdict::ANTI_CHEAT));
+
+    // Without a guard a process can be followed, never probed.
+    TargetBinder unguarded(getuid(), true, attach, {});
+    STUTTO_ASSERT(unguarded.bind(game.pid()) == BindResult::BOUND && unguarded.is_target_alive());
+    unguarded.scan();
+    unguarded.on_function_address(game.pid(), STT_API_VK_PRESENT, 0x1000);
+    STUTTO_ASSERT(alive == 0);
 }
 
 int main() {
@@ -196,6 +262,7 @@ int main() {
     try {
         test_binder();
         test_binder_refusals();
+        test_binder_guard();
         test_binder_stale_driver(dir);
         test_binder_options();
         std::cout << "All tests PASSED.\n";

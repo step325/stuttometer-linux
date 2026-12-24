@@ -96,11 +96,15 @@ static void test_lost_requests_are_counted(void)
         bpf_map_delete_elem(fd, &address);
 }
 
-/* Requests started from the idle task have pid 0, which is also "no target" in the filter. */
+/*
+ * Requests started from the idle task have pid 0, which is also "no target" in the filter.
+ * The start time written here lies in the past: the program reads the clock before the entry, so an entry
+ * rewritten in between with the current time would start after its own end, which no real request does.
+ */
 static void test_idle_task_is_filtered(void)
 {
     const int fd = fixture_map(TABLE);
-    const __u64 end = now_ns() + 2 * SEC_NS;
+    const __u64 end = now_ns() + 2 * SEC_NS, age_ns = 10 * SEC_NS;
     unsigned long rewritten = 0;
     pid_t writer;
 
@@ -113,7 +117,7 @@ static void test_idle_task_is_filtered(void)
         _exit(0);
     }
     while (now_ns() < end) {
-        struct request_state idle = { .start_ns = now_ns() };
+        struct request_state idle = { .start_ns = now_ns() - age_ns };
         __u64 address;
 
         if (!bpf_map_get_next_key(fd, NULL, &address) && !bpf_map_update_elem(fd, &address, &idle, BPF_EXIST))
@@ -121,8 +125,8 @@ static void test_idle_task_is_filtered(void)
     }
     fixture_drain(200);
     check(rewritten > 100, "%lu requests given to the idle task", rewritten);
-    check(seen.count == 0, "%llu requests under the threshold reported, %llu of the idle task", seen.count,
-          seen.pid_zero);
+    check(seen.count == 0, "%llu requests under the threshold reported, %llu of the idle task, longest %llu ms",
+          seen.count, seen.pid_zero, seen.longest_ns / MS_NS);
 }
 
 int main(int argc, char **argv)

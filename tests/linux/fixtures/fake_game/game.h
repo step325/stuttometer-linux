@@ -33,6 +33,9 @@ struct frame {
 
 struct options {
     const char *api, *out, *disk_dir;
+    const char *mangohud_dir; /* NULL: no log */
+    char *late_library;       /* loaded late_ms after the first frame */
+    long late_ms;
     double fps, duration_s;
     unsigned present_us;
     int thread, wait_stop, via;
@@ -60,6 +63,7 @@ int stall_pagefault(const struct stall *stall);
 int prepare_fault_file(const char *dir, long megabytes);
 int scratch_file(const char *dir);
 int write_megabytes(int fd, long megabytes, void *chunk);
+int mangohud_log_present(const char *dir);
 int write_truth(const struct options *opts, const struct result *result);
 
 #endif

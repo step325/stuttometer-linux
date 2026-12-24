@@ -23,6 +23,7 @@ public:
         fd_ = fd;
     }
     int get() const noexcept { return fd_; }
+    int release() noexcept { return std::exchange(fd_, -1); }  // the caller closes it
     explicit operator bool() const noexcept { return fd_ >= 0; }
 
 private:

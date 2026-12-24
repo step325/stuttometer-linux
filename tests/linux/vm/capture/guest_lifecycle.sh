@@ -3,15 +3,6 @@
 game=(/payload/game/fake_game --threads --present-us 1000 --present-via procaddr)
 note() { echo "$2" >"$VM_OUT/$1.txt"; }
 
-# First byte of the driver's present function, in the memory of process $1.
-present_offset=$(as_player /payload/game/fake_vkprobe | sed -n 's/^vkQueuePresentKHR \([^ ]*\) .*/\1/p')
-present_byte() {
-    local range map_offset start
-    read -r range _ map_offset _ < <(grep 'r-xp.*libfake_icd.so' "/proc/$1/maps")
-    start=$((0x${range%-*} + present_offset - 0x$map_offset))
-    dd if="/proc/$1/mem" iflag=skip_bytes,count_bytes skip="$start" count=1 status=none | /payload/bin/od -An -tx1 | tr -d ' '
-}
-
 # SIGINT and SIGTERM in mid-capture: probes gone, files complete, game unharmed.
 for signal in INT TERM; do
     dir="$VM_OUT/$signal"

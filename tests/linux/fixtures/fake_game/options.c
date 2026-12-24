@@ -120,6 +120,17 @@ static int check_vulkan_only(const struct options *opts)
     return 0;
 }
 
+static int parse_late_library(struct options *opts, char *value)
+{
+    char *at = strrchr(value, '@');
+
+    if (!at)
+        return -1;
+    *at = '\0';
+    opts->late_library = value;
+    return parse_long(at + 1, 0, 3600000, &opts->late_ms);
+}
+
 static int parse_valued(struct options *opts, const char *name, char *value)
 {
     long number;
@@ -132,6 +143,10 @@ static int parse_valued(struct options *opts, const char *name, char *value)
         opts->out = value;
     else if (!strcmp(name, "--disk-dir"))
         opts->disk_dir = value;
+    else if (!strcmp(name, "--mangohud-log"))
+        opts->mangohud_dir = value;
+    else if (!strcmp(name, "--load-late"))
+        return parse_late_library(opts, value);
     else if (!strcmp(name, "--fps"))
         opts->fps = atof(value);
     else if (!strcmp(name, "--duration-s"))

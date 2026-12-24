@@ -55,6 +55,21 @@ def excuse(truth, stall, reports):
     return "cooldown" if silent else ""
 
 
+EXPECTED = {
+    "sleep": {"gpu_pipeline_stall"},  # no kernel cause exists: "waiting for something" is the honest answer
+    "cpu": {"context_switch_interference"},
+    "disk_busy": {"disk_io_stall"},
+    "disk_quick": {"disk_io_stall"},
+    "major_fault": {"page_fault_stall"},
+    "minor_fault": {"virtual_memory_allocation_stall"},
+    "alloc": {"virtual_memory_allocation_stall"},
+    "graphics_pipeline": {"d3d12_shader_pso_compilation_stall"},
+    "compute_pipeline": {"d3d12_shader_pso_compilation_stall"},
+}
+# A major fault waits for a disk request. When that request alone is slow enough, both names are right.
+SAME_WAIT = {"major_fault": ("disk_io_stall", "page_fault_stall")}
+
+
 def load_steal(out):
     """(uptime in ms, stolen ms so far, CPUs) samples; /proc/stat counts ticks of 10 ms."""
     rows = [line.split() for line in (out / "steal.txt").read_text().splitlines()]
@@ -65,6 +80,27 @@ def stolen_share(samples):
     """Part of the VM's CPU time that the host gave to others, over the whole run."""
     (begin, before, cpus), (end, after, _) = samples[0], samples[-1]
     return (after - before) / ((end - begin) * cpus)
+
+
+def stolen_ms(samples, stall):
+    """CPU time the host took from the VM around a stall, on all its CPUs."""
+    before = [ms for up, ms, _ in samples if up <= stall["start_ns"] / 1e6 - 20]
+    after = [ms for up, ms, _ in samples if up >= stall["end_ns"] / 1e6 + 20]
+    return after[0] - before[-1] if before and after else 0
+
+
+def rank(name, report, stolen):
+    """Where the injected cause stands. Two places after the first are accepted, and counted apart:
+    "behind interrupt": the host suspended the VM for at least as long as the interrupt that comes first lasted;
+    "same wait": the disk request of a major fault comes before the fault."""
+    causes = [d["hypothesis"] for d in report["diagnoses"]]
+    if causes[0] in EXPECTED[name]:
+        return "cause first"
+    if (causes[0] == "dpc_isr_spike" and EXPECTED[name] & set(causes)
+            and stolen >= report["diagnoses"][0]["evidence"][0]["duration_us"] / 1000):
+        return "behind interrupt"
+    request, fault = SAME_WAIT.get(name, (None, None))
+    return "same wait" if causes[0] == request and fault in causes else "wrong"
 
 
 WORDS = (Path(__file__).resolve().parents[2] / "windows_words.txt").read_text().splitlines()

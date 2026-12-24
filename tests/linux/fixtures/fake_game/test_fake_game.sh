@@ -47,6 +47,15 @@ for bad in "--present-via nope" "--api egl --present-via procaddr" \
     fi
 done
 
+# The log has a line for each frame after the first second; a library can be loaded while the game runs.
+"$out/fake_game" --fps 100 --duration-s 1.5 --mangohud-log "$work" --load-late "$out/libfakeegl.so@200" --out "$work/log.json"
+rows=$(grep -c '^[0-9]' "$work"/fake_game_*.csv)
+((rows >= 45 && rows <= 51)) || { echo "FAIL: $rows rows in the MangoHud log"; exit 1; }
+if "$out/fake_game" --duration-s 0.1 --load-late "$out/missing.so@0" --out "$work/bad.json" 2>/dev/null; then
+    echo "FAIL: a missing late library was accepted"
+    exit 1
+fi
+
 # The driver functions have no symbol, and fake_vkprobe tells where they are.
 if nm -D --defined-only "$out/libfake_icd.so" | grep -E 'QueuePresent|Pipelines'; then
     echo "FAIL: driver functions are in .dynsym"

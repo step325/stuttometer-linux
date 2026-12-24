@@ -136,12 +136,13 @@ static void test_information_commands() {
     auto info = [](std::vector<const char*> words) {
         return lp::is_information_command(static_cast<int>(words.size()), words.data());
     };
-    for (const char* flag : {"--help", "-h", "--version", "-V", "--dump-effective-config"}) {
+    for (const char* flag : {"--help", "-h", "--version", "-V", "--dump-effective-config", "--check-game", "--check-pid", "--disclaimer"}) {
         STUTTO_ASSERT_MSG(info({"stt", flag}), flag);
     }
     STUTTO_ASSERT(!info({"stt"}));
     STUTTO_ASSERT(!info({"stt", "--self-check"}));
     STUTTO_ASSERT(!info({"--version"}));  // argv[0] is not an option
+    STUTTO_ASSERT(!info({"stt", "-t", "--check-pid"}));  // commands come first; here it is a name
 }
 
 int main() {

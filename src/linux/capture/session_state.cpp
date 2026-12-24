@@ -35,6 +35,8 @@ EtwSessionConfig without_absent_providers(EtwSessionConfig config) noexcept {
     config.enable_dxgkrnl = false;
     config.enable_dwm_core = false;
     config.enable_antimalware = false;
+    // Pipelines are created inside the game: only a probe can see that.
+    config.enable_d3d12 = config.enable_d3d12 && selected_frame_source() == FrameSource::PROBE;
     try {
         config.enable_processor_power = config.enable_processor_power && ThermalSampler().is_available();
     } catch (...) {
@@ -84,6 +86,10 @@ uint32_t CaptureSession::events_lost() const noexcept {
 uint64_t CaptureSession::unpaired_evictions() const noexcept {
     const BpfPrograms* programs = BpfPrograms::instance();
     return programs != nullptr ? programs->read_counter(STT_CNT_MAP_FULL) : 0;
+}
+
+int CaptureSession::refusal_exit_code() const noexcept {
+    return impl_->supervisor ? impl_->supervisor->refusal_exit_code() : 0;
 }
 
 void CaptureSession::set_target_name(std::string_view name) { impl_->target_name = name; }

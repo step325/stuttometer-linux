@@ -62,7 +62,8 @@ public:
     bool attach(Subsystem subsystem);
     void detach(Subsystem subsystem) noexcept;
 
-    // pid -1 probes every process that maps the file. file_fd stays owned by the caller.
+    // One process only: a pid that is not positive would mean itself or every process, and is refused.
+    // file_fd stays owned by the caller. TargetBinder is the only caller: it checks for anti-cheats.
     CallProbe attach_call(int pid, int file_fd, const CallSite& site);
 
     // Name of a table of the programs that this process could read, or empty. None may exist.

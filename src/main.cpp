@@ -30,6 +30,7 @@
 #include <io.h>
 #else
 #include "stuttometer/linux/console_ctrl.hpp"
+#include "linux/anticheat/check_command.hpp"
 #include "linux/display_refresh.hpp"
 #include "linux/privileges.hpp"
 #include "linux/report_text.hpp"
@@ -195,6 +196,14 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
         std::cerr << "  .\\stuttometer.exe [OPTIONS]\n\n";
         return 1;
     }
+
+#if !defined(_WIN32)
+    // Watching every process would put probes into games that were not checked for an anti-cheat.
+    if (target_pid == 0 && target_process_name.empty()) {
+        std::cerr << "error: [STUTTOMETER] Name the game to watch: --target-process GAME or --target-pid PID.\n";
+        return 2;
+    }
+#endif
 
     if (!output_dir.empty()) {
         std::error_code ec;
@@ -545,6 +554,12 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
 
             ++loop_counter;
             session_mgr.set_target_pid(trigger_engine.active_target_pid());
+#if !defined(_WIN32)
+            if (const int refused = session_mgr.refusal_exit_code(); refused != 0) {
+                exit_code = refused;
+                break;
+            }
+#endif
 
             if (!short_dpc_warned && session_mgr.short_dpc_drops() > 0) {
                 short_dpc_warned = true;
@@ -827,6 +842,9 @@ int main(int argc, char** argv) {
     redact_error_messages(has_redact_option(argc, argv));  // mistakes in the options are reported too
     // Before anything else: load the BPF programs, then give up root for good.
     if (const auto exit_code = bootstrap_privileges(argc, argv)) {
+        return *exit_code;
+    }
+    if (const auto exit_code = run_check_command(argc, argv, std::cout, std::cerr)) {
         return *exit_code;
     }
     return run_stuttometer_cli(argc, argv);

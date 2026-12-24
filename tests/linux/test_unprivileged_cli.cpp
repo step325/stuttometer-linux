@@ -90,7 +90,8 @@ void test_help_describes_this_platform(const fs::path& dir) {
         STUTTO_ASSERT_MSG(help.find(word) == std::string::npos, word);
     }
     STUTTO_ASSERT(count > 20);
-    for (const char* option : {"--run-as USER", "--refresh-hz", "eBPF", "No effect: GPU memory eviction"}) {
+    for (const char* option : {"--run-as USER", "--refresh-hz", "--frame-source probe|mangohud", "--check-game DIR",
+                               "--check-pid PID", "--disclaimer", "eBPF", "No effect: GPU memory eviction"}) {
         STUTTO_ASSERT_MSG(help.find(option) != std::string::npos, option);
     }
 
@@ -103,6 +104,33 @@ void test_help_describes_this_platform(const fs::path& dir) {
         STUTTO_ASSERT_MSG(slurp(log).find("--refresh-hz") != std::string::npos, slurp(log));
     }
     STUTTO_ASSERT(run_cli({"--dump-effective-config", "--refresh-hz", "143.99"}, log) == 0);
+}
+
+// What a launcher relies on: exit codes, and JSON alone on standard output.
+void test_anticheat_commands(const fs::path& dir) {
+    std::cout << "[TEST] --check-game, --check-pid, --disclaimer and --frame-source...\n";
+    const fs::path log = dir / "cli.log";
+    fs::create_directories(dir / "game/BattlEye");
+    fs::create_directories(dir / "clean");
+    STUTTO_ASSERT(run_cli({"--check-game", (dir / "game").string()}, log) == 4);
+    const std::string found = slurp(log);
+    STUTTO_ASSERT_MSG(found.starts_with("{") && found.ends_with("}\n"), found);
+    for (const char* part : {R"("schema": 1)", R"("verdict": "anti_cheat")", R"("probe_allowed": false)", R"("name": "BattlEye")",
+                             R"("kind": "file")", R"("evidence": "BattlEye")", R"("steam_app_id": null)", R"("message": )"}) {
+        STUTTO_ASSERT_MSG(found.find(part) != std::string::npos, part + found);
+    }
+    STUTTO_ASSERT(run_cli({"--check-game", (dir / "clean").string()}, log) == 0);
+    STUTTO_ASSERT(slurp(log).find(R"("verdict": "none_recognized")") != std::string::npos);
+    STUTTO_ASSERT(run_cli({"--check-pid", std::to_string(getpid())}, log) == 0);
+    STUTTO_ASSERT(run_cli({"--check-pid", "1"}, log) == 5);
+    STUTTO_ASSERT(slurp(log).find(R"("verdict": "undetermined")") != std::string::npos);
+    STUTTO_ASSERT(run_cli({"--disclaimer"}, log) == 0);
+    STUTTO_ASSERT(slurp(log).find("without warranty") != std::string::npos);
+    const std::vector<std::vector<std::string>> mistakes{
+        {"--check-game"}, {"--check-game", (dir / "missing").string()}, {"--check-game", "/", "--redact"}, {"--check-pid", "x"},
+        {"--check-pid", "0"}, {"--redact", "--check-pid", "1"}, {"--redact", "--disclaimer"}, {"--frame-source", "none"}};
+    for (const auto& arguments : mistakes) STUTTO_ASSERT_MSG(run_cli(arguments, log) == 2, arguments[0] + slurp(log));
+    STUTTO_ASSERT(run_cli({"--frame-source", "mangohud", "--dump-effective-config"}, log) == 0);
 }
 
 // Error messages end up in bug reports, so --redact covers them too, whatever the order of the options.
@@ -164,6 +192,7 @@ int main() {
         test_capture_leaves_no_trace(dir);
         test_harmless_options_work(dir);
         test_help_describes_this_platform(dir);
+        test_anticheat_commands(dir);
         test_redacted_errors(dir);
         test_hostile_config_files(dir);
         test_paths_keep_their_bytes(dir);

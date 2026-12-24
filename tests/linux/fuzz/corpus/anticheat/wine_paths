@@ -1,0 +1,6 @@
+/usr/bin/wine64-preloader
+/s/steamapps/common/Game/bin
+S:\common\Game\bin\game.exe
+/w/drive_c/windows/system32/explorer.exe
+/s/steamapps/common/Game/EasyAntiCheat/easyanticheat_x64.dll
+/w/drive_c/Foo/foo.exe

@@ -15,7 +15,8 @@ add_custom_command(
 add_custom_target(stuttometer_fake_game ALL DEPENDS ${_fake_game_out}/fake_game)
 
 foreach(_stutto_test test_privileges_unit test_present_translator test_system_translator test_probe_resolver
-                     test_target_binder test_vkprobe_parser test_bpf_objects test_session_bundle_linux test_report_text)
+                     test_target_binder test_vkprobe_parser test_bpf_objects test_session_bundle_linux test_report_text
+                     test_mangohud_log)
   add_executable(${_stutto_test} tests/linux/${_stutto_test}.cpp)
   target_include_directories(${_stutto_test} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   target_link_libraries(${_stutto_test} PRIVATE stuttometer_capture)
@@ -44,7 +45,7 @@ set_tests_properties(test_unprivileged_cli PROPERTIES TIMEOUT 60 SKIP_RETURN_COD
 
 # At most two VMs at a time, whatever "ctest -j" says. An unusable harness (exit 125) is a failure.
 # Exit 77 is a run that proves nothing because the host was overloaded: ctest lists it as skipped, not passed.
-foreach(_case self_check frames causes audio compaction isolation exports lifecycle faults soak)
+foreach(_case self_check frames causes audio compaction isolation exports lifecycle faults soak anticheat no_probe)
   add_test(NAME vm_${_case} COMMAND
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux/vm/capture/run_capture_test.sh ${CMAKE_CURRENT_BINARY_DIR} ${_case})
   set_tests_properties(vm_${_case} PROPERTIES LABELS vm TIMEOUT 300 PROCESSORS 8 SKIP_RETURN_CODE 77)

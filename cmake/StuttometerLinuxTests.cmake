@@ -2,7 +2,7 @@
 # registered by the top-level CMakeLists.txt.
 
 foreach(_stutto_test test_platform_linux test_process_names_linux test_driver_symbols_linux
-                     test_redaction_linux test_redaction_stress_linux)
+                     test_redaction_linux test_redaction_stress_linux test_anticheat)
   add_executable(${_stutto_test} tests/linux/${_stutto_test}.cpp)
   target_include_directories(${_stutto_test} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src

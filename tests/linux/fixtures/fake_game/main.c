@@ -4,8 +4,10 @@
  * fake_game [--api vulkan|egl|glx] [--fps N] [--duration-s S] [--present-us N]
  *           [--threads] [--stall TYPE@AT_MS:VALUE[:k=v]] [--scenario FILE]
  *           [--disk-dir DIR] [--wait-stop] [--out truth.json]
- *           [--present-via export|procaddr|mixed]
+ *           [--present-via export|procaddr|mixed] [--mangohud-log DIR]
+ *           [--load-late LIBRARY@MS]
  */
+#include <dlfcn.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -56,6 +58,16 @@ static int run_due_stalls(struct game *game)
     return 0;
 }
 
+static int load_late_library(struct options *opts, uint64_t start_ns)
+{
+    if (!opts->late_library || now_ns(CLOCK_MONOTONIC) - start_ns < (uint64_t)opts->late_ms * 1000000u)
+        return 0;
+    if (!dlopen(opts->late_library, RTLD_NOW))
+        return -1;
+    opts->late_library = NULL;
+    return 0;
+}
+
 static void *render(void *arg)
 {
     struct game *game = arg;
@@ -76,7 +88,7 @@ static void *render(void *arg)
     while (next < end && result->frame_count < result->frame_capacity) {
         struct frame *frame = &result->frames[result->frame_count];
 
-        if (run_due_stalls(game)) {
+        if (run_due_stalls(game) || load_late_library(&game->opts, result->start_ns)) {
             game->status = 1;
             break;
         }
@@ -84,6 +96,8 @@ static void *render(void *arg)
         frame->before_ns = now_ns(CLOCK_MONOTONIC);
         frame->via = game->opts.via == VIA_MIXED ? (int)(result->frame_count % 2)
                                                  : game->opts.via;
+        if (mangohud_log_present(game->opts.mangohud_dir))
+            game->status = 1;
         api_present(frame->via);
         frame->after_ns = now_ns(CLOCK_MONOTONIC);
         result->frame_count++;

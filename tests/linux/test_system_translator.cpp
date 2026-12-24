@@ -270,7 +270,15 @@ static void test_platform_configuration() {
     STUTTO_ASSERT(!full.enable_dxgkrnl && !full.enable_dwm_core && !full.enable_antimalware);
     ProviderStatus status;
     const auto context = session_helpers::build_provider_context(true, true, status, full);
-    STUTTO_ASSERT(!context.user_dwm_supported && !context.user_vram_paging_supported);
+    STUTTO_ASSERT(!context.user_dwm_supported && !context.user_vram_paging_supported && context.user_d3d12_supported);
+
+    // Without probes only the pipelines go missing.
+    select_frame_source(FrameSource::MANGOHUD_LOG);
+    const auto by_log = session_helpers::make_etw_config("full", true);
+    const auto log_context = session_helpers::build_provider_context(true, true, status, by_log);
+    select_frame_source(FrameSource::PROBE);
+    STUTTO_ASSERT(!by_log.enable_d3d12 && by_log.enable_dxgi && by_log.enable_kernel_cswitch && by_log.enable_kernel_memory);
+    STUTTO_ASSERT(!log_context.user_d3d12_supported);
 }
 
 int main() {

@@ -64,6 +64,8 @@ struct ProviderContext {
     // False where the platform has no such provider at all: it then does not lower coverage.
     bool user_dwm_supported{true};
     bool user_vram_paging_supported{true};
+    // False when this capture has no way to see shader compilation. It is not part of the coverage.
+    bool user_d3d12_supported{true};
 };
 
 namespace tier_detail {

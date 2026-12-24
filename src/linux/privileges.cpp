@@ -1,5 +1,6 @@
 // Pure decisions of the privilege drop, plus the environment reset.
 #include "linux/privileges.hpp"
+#include "linux/anticheat/check_command.hpp"
 
 #include <algorithm>
 #include <array>
@@ -115,6 +116,7 @@ RunAsOption take_run_as_option(int& argc, char** argv) {
 
 bool is_information_command(int argc, const char* const* argv) noexcept {
     constexpr std::array<std::string_view, 5> FLAGS{"--help", "-h", "--version", "-V", "--dump-effective-config"};
+    if (argc > 1 && is_check_command(argv[1])) return true;
     for (int i = 1; i < argc; ++i) {
         if (std::find(FLAGS.begin(), FLAGS.end(), std::string_view(argv[i])) != FLAGS.end()) return true;
     }

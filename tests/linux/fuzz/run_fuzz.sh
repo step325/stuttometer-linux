@@ -17,7 +17,7 @@ readonly BUILD=${STUTTO_FUZZ_BUILD_DIR:-$REPO/build-linux-fuzz}
 readonly WORK=$BUILD/fuzz
 readonly MAX_JOBS=4
 readonly INPUT_TIMEOUT=5  # seconds for one input
-readonly -a ALL=(elf maps vkprobe events text names config_gui config_cli redaction)
+readonly -a ALL=(elf maps vkprobe events text names config_gui config_cli redaction mangohud anticheat)
 
 # harness: longest input, memory limit in MB, dictionary
 declare -rA LIMITS=(
@@ -30,6 +30,8 @@ declare -rA LIMITS=(
   [config_gui]="8192 512 config"
   [config_cli]="8192 512 config"
   [redaction]="4096 512 redaction"
+  [mangohud]="32768 512 mangohud"
+  [anticheat]="8192 512 anticheat"
 )
 
 export ASAN_OPTIONS=quarantine_size_mb=64:detect_stack_use_after_return=1:malloc_context_size=8

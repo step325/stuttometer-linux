@@ -1,6 +1,7 @@
 # Stuttometer Linux: capture backend design
 
 Status, 2026-12-24: stages 1 to 6 of section 7.3 are implemented and tested in a VM. Stage 7, the real PC, is open.
+Added later: the anti-cheat check (2.7) and frames without probes (2.8).
 Section 10 lists where the code differs from the first version of this design; the sections below are updated.
 Statements marked **[V]** were verified (evidence in sections 9 and 10), **[N]** were not.
 
@@ -35,7 +36,7 @@ Three points of the starting decisions change, with evidence:
 
 | Category | Windows source | Linux source | Record fields | State |
 |---|---|---|---|---|
-| `DXGI` (1) | DXGI 42/43, 55/56 | uprobe + uretprobe on the driver's present, loader export, `eglSwapBuffers`, `glXSwapBuffers` | id 43, op 2; `duration_us` = return-to-return interval from `calculate_effective_present_duration`; `aux` 0; `dxgi_present` = sentinel `{0xFFFFFFFF, 0xFFFFFFFF}`; lane USER; then `on_dxgi_present` | Covered |
+| `DXGI` (1) | DXGI 42/43, 55/56 | uprobe + uretprobe on the driver's present, loader export, `eglSwapBuffers`, `glXSwapBuffers` | id 43, op 2; `duration_us` = return-to-return interval from `calculate_effective_present_duration`; `aux` 0; `dxgi_present` = sentinel `{0xFFFFFFFF, 0xFFFFFFFF}`; lane USER; then `on_dxgi_present` | Covered. Without probes: rows of the MangoHud log (2.8), same record with tid 0 and CPU 255 |
 | `AUDIO` (2) | Audio GlitchDetection | `fexit/snd_pcm:snd_pcm_update_hw_ptr0`, return `-EPIPE` and state XRUN, playback only | id and `aux` 48 ("Device Starved"), flag `AUDIO_BUFFER_UNDERRUN`, `glitch_count` 1, pid = PCM owner (normally the sound server); then `on_audio_glitch` | Covered at ALSA level. Underruns inside the PipeWire graph are not visible |
 | `DPC` (3) | PerfInfo DPC | `tp_btf/softirq_entry`, `softirq_exit` | op 68; `routine_addr` = `aux` = token(softirq, vector) | Substituted |
 | `ISR` (4) | PerfInfo ISR | `tp_btf/irq_handler_entry`, `irq_handler_exit` | op 67; token(irq, number), name from `irqaction->name` | Covered. Local APIC timer and IPIs do not pass here |
@@ -47,7 +48,7 @@ Three points of the starting decisions change, with evidence:
 | `PAGE_FAULT` (11) | hard fault | `fentry` + `fexit` on `handle_mm_fault`, `VM_FAULT_MAJOR` | op 32; `file_key` = token(dev, inode); `aux` = 4096 (minimum known size) | Covered, target only |
 | `THERMAL_THROTTLE` (12) | Processor-Power 37 | Intel: delta of `thermal_throttle/*_throttle_total_time_ms`, sampled each second. Generic: `tp_btf/thermal_zone_trip` | id 37; `aux` = seconds, rounded up; `cpu_index` | Partial. **Absent on this PC**: no `thermal_throttle`, no thermal zone **[V]**. Active only if a source exists |
 | `ANTIMALWARE_SCAN` (13) | Defender | no comparable resident scanner by default | none | Absent: `user_antimalware_active = false`. Path resolver returns false |
-| `D3D12_PSO_CREATE` (14) | D3D12 PSO | uprobes on the driver's `vkCreateGraphicsPipelines` and `vkCreateComputePipelines` | id 64 or 158; `D3D12_GRAPHICS_PSO` or `D3D12_COMPUTE_PSO`; `aux` 0 | Substituted: covers DXVK, VKD3D-Proton and native Vulkan |
+| `D3D12_PSO_CREATE` (14) | D3D12 PSO | uprobes on the driver's `vkCreateGraphicsPipelines` and `vkCreateComputePipelines` | id 64 or 158; `D3D12_GRAPHICS_PSO` or `D3D12_COMPUTE_PSO`; `aux` 0 | Substituted: covers DXVK, VKD3D-Proton and native Vulkan. **Absent without probes** (2.8) |
 | `DXGKRNL_VRAM_PAGING` (15) | VidMm demotion | amdgpu: `tp_btf/amdgpu_bo_move`, VRAM to GTT. NVIDIA: nothing | `aux` = bytes, `VRAM_DEMOTED_COMMITMENT` | AMD: later stage. **NVIDIA: absent.** The module's tracepoints are errors, notices and telemetry **[V]**; NVML gives usage, not eviction |
 | `MEM_VIRTUAL_ALLOC` (16) | VirtualAlloc | bursts of anonymous fault-in, see 1.5 | op 98; `aux` = bytes; `duration_us` = time in faults; `routine_addr` 0; `MEM_ALLOC_COMMIT` | Substituted |
 | `MEM_WORKING_SET_TRIM` (17) | working set out-swap | growth of `VmSwap` in `/proc/<pid>/status`, sampled every 100 ms | id 5; `aux` = bytes; `duration_us` 0; `MEM_WS_TRIM_OUTSWAP` | Substituted |
@@ -100,6 +101,10 @@ most 0.6, so GPU-stall confidence would always be multiplied by 0.8, and state t
 0.60 policy gate and be reported as stutters. `ProviderContext` therefore has two more fields,
 `user_dwm_supported` and `user_vram_paging_supported`, true by default: only Linux sets them to false, and only
 then are the two providers left out of the average. Windows results do not change.
+
+A third field, `user_d3d12_supported`, is false when the frames come from the MangoHud log. Pipelines were never part of the
+average, so it changes no confidence: it makes `localize_report()` add a sentence to the two causes that are named by
+exclusion, and sets `environment.frame_source` in the JSON.
 
 ### 1.7 Windows wording in reports
 
@@ -229,8 +234,8 @@ with another tool **[N]**. The first try found nothing: Unity names its main thr
 
 `set_target_pid()` is called by the main loop on every turn; it only stores the PID and wakes the binder when it changes.
 
-- Bind: open a pidfd, check the owner, write `target_tgid`, scan `maps` every 250 ms until a graphics
-  library appears, then every 2 s for libraries loaded later.
+- Bind: open a pidfd, check the owner, check for an anti-cheat (2.7), write `target_tgid`, scan `maps` every 250 ms until a
+  graphics library appears, then every 2 s for libraries loaded later.
 - Unbind on exit event, pidfd, or new PID. Attaching to a killed process not yet reaped succeeds without error
   **[V]**, so liveness comes from the pidfd and never from the attach result.
 - Waiting for a name: `ProcessWatcher` (`/proc`) decides. Wine sets the process name after exec, hence
@@ -239,8 +244,9 @@ with another tool **[N]**. The first try found nothing: Unity names its main thr
 - The supervisor prints which process it watches and with how many probes. After 10 s without a frame it says so
   once, with the likely causes: no graphics library, driver updated under the game, 32-bit game already running,
   paused, Flatpak driver.
-- No target (monitor-all): the helper's driver files and the exports are probed for every process. The compositor is
-  treated as DWM: `refresh_dwm_pid()` looks for `kwin_wayland`, `gnome-shell`, `sway`, `Hyprland`, `gamescope`.
+- No target (monitor-all) does not exist on Linux: `main.cpp` ends with exit code 2. A uprobe for every process would reach games
+  that nobody checked, some of them started after the probe. The binder has no code for it, and `attach_call()` refuses
+  a pid that is not positive. The compositor is treated as DWM: `refresh_dwm_pid()` looks for `kwin_wayland`, `gnome-shell`, `sway`, `Hyprland`, `gamescope`.
 
 ### 2.5 Consumers, flush, loss
 
@@ -282,6 +288,76 @@ load average 20 to 25 (`run_capture_test.sh BUILD cost`). Medians:
 So a frame costs about 7 us: 0.04% of one core at 60 FPS, 0.35% at 500. The cost on a context switch is below the noise of this
 measurement, which therefore only says that it is under about 1 us for two. Not measured on real hardware **[N]**.
 
+### 2.7 The anti-cheat guard
+
+Rule: **no probe is ever placed in a process that was not cleared first, and nothing can switch that off.** It is enforced in
+`TargetBinder`, the only caller of the attach function: a binder without a guard can follow a process but not probe it.
+
+`inspect_game_process()` (`src/linux/anticheat/`) runs without privileges and collects evidence of three kinds:
+
+| Evidence | From | Finds |
+|---|---|---|
+| file | names in the folder of the game, whole tree, symbolic links not followed | most anti-cheats that ship with a game |
+| module | every file in `/proc/<pid>/maps`, data mappings too, since Wine maps parts of a DLL as data | what is loaded, wherever it is |
+| Steam AppID | `SteamAppId` and similar in the environment, `steam_appid.txt`, the `appmanifest` files of the library | VAC, which has no file; games in the list |
+
+- **Where the game is**: `STEAM_COMPAT_INSTALL_PATH`; the working folder and the program below `steamapps/common`; the program
+  folder of a native game; for Wine the path in `argv[0]` and mapped `.exe` files. Paths are opened below `/proc/<pid>/root`
+  first. Outside Steam the four folders above are read too, names only: what lies deeper may be other games.
+- **Three answers**: `anti_cheat`, `none_recognized`, `undetermined`. The last one forbids probes as well: a folder that cannot be found or
+  read to the end (500,000 entries), a Wine program whose folder is unknown. While it lasts there is no probe, and
+  after 5 s it is final, because a process that starts or ends cannot be read for a moment.
+- **Repeated** every 250 ms with the modules only. 1 to 3 ms for 4,000 to 5,600 mappings, on the supervisor thread **[V]**. When the
+  program file or `argv[0]` changes, the process has become another program: the probes go first, then the whole check runs again.
+- The driver helper, which can take seconds, runs before the first probe, so that it does not delay a check.
+- On a refusal the links are destroyed, the filter is closed, and the main loop ends with exit code 4 or 5.
+
+Data: file names from the SteamDB rule set and AppIDs from "Are We Anti-Cheat Yet?", both MIT (`THIRD-PARTY-DATA.md`), plus names
+seen in installed games. One of these was in neither list (`NCGuard`, AION 2). **The recognition is incomplete by nature**, and every
+message says so. Remaining window: an anti-cheat that is loaded with the probes in place shares the process with them for up
+to 250 ms.
+
+`--check-game` and `--check-pid` print the same answer as JSON (`check_command.cpp`), for people and for a launcher.
+
+### 2.8 Frames without probes
+
+`--frame-source mangohud` reads the CSV log that MangoHud writes when the player starts it with the game. No uprobe, no
+`stuttometer-vkprobe`; `frames.bpf.c` is loaded, since loading comes before the options are read, but has no link. What is
+read about the game is in `/proc`: owner, `VmSwap` and the list of open files. The other programs stay attached.
+
+**The log**, checked on MangoHud 0.8.4 with `vkcube` and in its source **[V]**:
+
+- One row per present, before the present is passed on, flushed each time: a reader sees it 0.1 ms later (median).
+- `elapsed`, the last column, is the time since the log was started, in ns of `CLOCK_MONOTONIC`. The start itself is not written.
+- With `log_interval` other than 0 there is a sample per interval. Such a log is recognized, because the time between rows is not the
+  frame time they state, and refused with a message.
+- `autostart_log=1` starts it after a second. `no_display` prevents that. A folder that does not exist is not created.
+- MangoHud keeps all rows in the memory of the game until the log stops, 72 bytes each: 16 MB per hour at 60 FPS.
+
+**Finding it**: the supervisor lists `/proc/<pid>/fd` and takes the CSV file with the right columns. That is exact, where a
+name and a date would be a guess. The descriptor goes to the frames consumer, which reads what was appended every 5 ms, before it
+publishes its watermark. One thread therefore feeds the translator, as with probes. Rows older than the reader are skipped.
+
+**Clock**: a row is always read after it was written, so `read at - elapsed` is never earlier than the start of the log, and its
+minimum is the estimate (`frame_clock.hpp`). Both sides use the same clock, so there is no drift. 64 rows are used before the first
+frame is passed on. Expected error at a 5 ms poll: 0.05 ms median, 0.3 ms at worst, always late, and shrinking. Measured:
+
+| | Error of the time of a frame |
+|---|---|
+| `vkcube` with MangoHud, 770 frames, against the time of the `write` call | 0.007 to 0.025 ms |
+| the same, interval against the `frametime` column | at most 0.09 ms |
+| fake game in the VM, 7 scenarios, against its own clock | at most 0.14 ms |
+
+**Differences for a report**: the time is that of the start of a present and not of its return, so a wait inside the present
+belongs to the next frame. Thread and CPU are unknown: the correlator then accepts a preemption of any thread of the game, with
+less confidence (0.77 against 0.84), and has no "voluntary wait" signal. Pipelines are not seen (1.6). With two swapchains the rows
+mix and the log is refused as "not one line for each frame".
+
+Not chosen, from the MangoHud sources and not tried **[N]**: the control socket has commands but no frame times. A game inside
+gamescope needs no library at all, since gamescope sends pid and frame time to its `mangoapp` over a message queue, but each message
+has one reader and few games run that way; worth a look for a later stage. A kernel hook on the `write` of the log would give the
+thread and an exact time, and adds a hook on every write of the system.
+
 ## 3. Reuse of the ETW handler logic
 
 | Piece | Where today | Plan |
@@ -308,7 +384,7 @@ As root, single thread, with no input except argv flags and the invoking identit
    passwd lookup may load NSS modules. `--help`, `--version` and `--dump-effective-config` need no user: from a plain
    root shell they continue as uid 65534.
 3. Set umask 077, set `HOME`, `USER`, `LOGNAME` from passwd.
-4. Unless the command is one of those three: load the BPF objects embedded in the binary. Nothing is attached. As root
+4. Unless the command is one of those three, or `--check-game`, `--check-pid` or `--disclaimer`: load the BPF objects embedded in the binary. Nothing is attached. As root
    the process reads the passwd database, `/proc/self`, and what libbpf wants: kernel and module BTF and a few files of the
    kernel below `/proc` and `/sys`. No path comes from the user.
 5. Drop: bounding set, `initgroups`, `setresgid`, `setresuid`, all capability sets, `no_new_privs`,
@@ -330,7 +406,7 @@ Residual risk, stated openly: whoever takes over the process can still use those
 metadata of any process (scheduling, disk, interrupts). Present and pipeline calls, process names and memory events
 (faults, growth, reclaim, compaction) are different: the kernel side compares real, effective and saved uid with `stt_owner_uid`, which cannot be changed
 after loading, so those stay limited to the user's own processes. A live case checks it with a game of another user: 0 of its
-frames are seen, all of the user's own are **[V]**. The programs have no means to change anything, and no new code can be
+frames are seen, all of the user's own are **[V]** (measured when a capture could still watch every process). The programs have no means to change anything, and no new code can be
 loaded. `--target-pid` refuses processes of another user, and the search by name does not even consider them.
 The memory programs got the same check after a review of the first commit: a pid can pass to another process and a
 target can start a setuid program, and they exported a fault address with every growth record, which no reader used. The
@@ -347,6 +423,9 @@ A `setcap` install would let every local user observe the others, so it is **not
 |---|---|
 | `/proc/<pid>/maps` | bounded line length and count; paths may hold any byte; no shell; opened below `/proc/<pid>/root` |
 | ELF of the target | own small parser, `pread` with checked ranges, one symbol table of each kind up to 16 MiB, regular files only; fuzzed |
+| `environ`, `cmdline`, `maps` for the anti-cheat check | bounded; only names are compared; a process that exceeds a limit is `undetermined`; fuzzed |
+| Folder of the game, Steam manifests | links not followed, number and depth of entries limited, manifests up to 256 KiB; fuzzed |
+| MangoHud log | regular file with the right columns; fixed buffer, lines up to 1 KiB, numbers checked whole, no time later than now; no allocation; fuzzed |
 | `comm`, `cmdline`, IRQ names | invalid UTF-8 replaced, control characters removed before terminal or JSON |
 | Output of `stuttometer-vkprobe` | separate process, bounded output, strict grammar; every line re-checked as in 2.3. 5 s for output and exit together: a driver may hang while it unloads |
 | Output paths, symlinks | opened as the user: a link can only lead where the user could already write |
@@ -379,8 +458,8 @@ not committed.
 There is no code injection, but a uprobe replaces one byte of the probed function with a breakpoint in the
 target's memory. Checked on copies of the real NVIDIA and RADV files: the byte becomes `cc` and returns to the
 original after detach **[V]**. An anti-cheat that checksums library code could notice. Whether EAC, BattlEye or
-VAC react is **unknown [N]**. The program prints a warning, and the README must say it. No attempt will be made
-to hide the probe.
+VAC react is **unknown [N]**. So the program does not try: a game with a recognized anti-cheat gets no probe (2.7), and has a mode without them
+(2.8). A notice and a disclaimer are printed at every start (`notices.cpp`). No attempt will be made to hide the probe.
 
 ## 5. Redaction on Linux
 
@@ -437,8 +516,10 @@ New Linux tests live in `tests/linux/`. For each: the nearest existing test and 
 | `test_vkprobe_parser` | malformed, oversized, wrong offsets | none |
 | `test_privileges_unit` | parsing of `SUDO_UID`, passwd lookup, environment allowlist, `/proc/self/status` check | `test_platform_linux.cpp` (core): extend it if the owner agrees |
 | `test_redaction_linux` | section 5, including text that must not change | `test_report_serialization_consistency.cpp`: check first whether it can take these cases |
+| `test_anticheat` | file names, manifests, folders, live processes with their environment, loaded modules, limits | `test_process_names_linux`: reads names below a fake `/proc`, without folders or real processes |
+| `test_mangohud_log` | lines, clock, a file that grows, backlog, wrong files, a stall that becomes a trigger, finding the log | `test_present_translator`: starts from events, here they are made from a file |
 | `test_bpf_objects` | each object opens; ABI size; helper allowlist | none |
-| Fuzz | ELF, maps and vkprobe parsers, 60 s each under ASan | none |
+| Fuzz | ELF, maps, vkprobe, MangoHud log and anti-cheat inputs, 60 s each under ASan | none |
 
 Upstream tests: `test_kernel_present_tracking.cpp` and `test_cli_args.cpp` now build on Linux with platform guards only,
 no expected value changed. Left out here: the 12 cases that feed `EVENT_RECORD` or drive the ETW class (same
@@ -478,6 +559,8 @@ All live, in the VM:
 | `self_check` | no privileges: exit 1, clear text, no file created. Target of another user. What is left after the drop, seen from outside; owner and mode of the output |
 | `lifecycle` | SIGINT and SIGTERM in mid-capture: the probed byte goes `55`, `cc`, `55`, files are complete, the game ends well. Game killed at 12 moments around the attach. Game that restarts with another PID while waiting by name. Driver replaced on disk: refused with a message, code untouched |
 | `faults` | One BPF object that cannot load, and all of them. Frames ring full. Disk full. Directory without write permission |
+| `anticheat` | File beside the game, AppID, folder unknown: all graphics code read every 50 ms, not one byte changes, exit codes 4 and 5. Module loaded after 2 s: `55`, `cc`, `55` and exit code 4. No target: exit code 2. With the guard taken out of the program the case fails **[V]** |
+| `no_probe` | Seven scenarios with a log in MangoHud's format: each frame inside its present, injected cause first, graphics code unchanged, helper never started. A game without a log |
 | `isolation` | game of another user, storm of renames |
 | `exports` | every output format, rotation, `--redact`, a directory name that is not UTF-8 |
 | `soak` | one minute in `ctest`, ten by hand |
@@ -505,6 +588,9 @@ stutter.
 | `src/linux/capture/present_translator.*`, `system_translator.*`, `routine_names.*`, `event_sink.hpp` | events to records |
 | `src/linux/capture/target_binder.*`, `process_maps.*`, `elf_symbols.*`, `vk_offsets.*`, `vk_probe_process.cpp`, `address_queue.hpp` | finding the functions to probe |
 | `src/linux/capture/supervisor.*`, `event_filter.*`, `sampler.*`, `compositor.hpp`, `session_impl.hpp`, `session_state.cpp`, `capture_session.cpp` | life of a session |
+| `src/linux/capture/supervisor_notices.cpp`, `src/linux/notices.*` | messages about the target; disclaimer, exit codes |
+| `src/linux/anticheat/` | recognition, `--check-game`, `--check-pid` |
+| `src/linux/mangohud/`, `include/stuttometer/linux/frame_source.hpp` | frames from the MangoHud log |
 | `src/linux/vkprobe/` | the `stuttometer-vkprobe` helper |
 | `src/linux/report_text.*`, `platform_text_linux.cpp`, `cli_options.*`, `terminal_filter.*`, `config_file.*` | Linux wording, options, safe input and output |
 | `cmake/StuttometerLinuxCapture.cmake`, `StuttometerLinuxCaptureTests.cmake` | build and tests |
@@ -516,10 +602,10 @@ stutter.
 |---|---|
 | `include/stuttometer/etw_session.hpp` | guards, include of the Linux class at the end |
 | `include/stuttometer/internal/session_helpers.hpp` | absent providers switched off, one path conversion |
-| `include/stuttometer/correlator.hpp`, `src/correlator.cpp` | the two fields of 1.6 |
+| `include/stuttometer/correlator.hpp`, `src/correlator.cpp` | the three fields of 1.6 |
 | `include/stuttometer/cli_parser.hpp`, `src/cli_parser.cpp` | default tier as a constant: `full` on Linux, `standard` on Windows |
-| `src/main.cpp` | bootstrap in the non-Windows `main`, texts through `platform_text`, native paths |
-| `src/json_reporter.cpp` | `environment.capture_platform`, Linux only |
+| `src/main.cpp` | bootstrap and check commands in the non-Windows `main`, a target is required, end on a refusal, texts through `platform_text`, native paths |
+| `src/json_reporter.cpp` | `environment.capture_platform` and `frame_source`, Linux only |
 | `src/session_bundle.cpp` | a failed write leaves no half line (upstream-notes.md) |
 | `CMakeLists.txt` | CLI target and the two test targets on Linux, include of the capture files |
 | `tests/test_cli_args.cpp`, `tests/test_kernel_present_tracking.cpp` | platform guards |
@@ -539,7 +625,8 @@ stutter.
 
 Risks:
 
-1. **Anti-cheat** (4.6): unknown reaction, account at stake.
+1. **Anti-cheat** (4.6): unknown reaction, account at stake. The guard (2.7) knows names only: an anti-cheat it does not know is probed.
+   How anti-cheats react to MangoHud is not known either **[N]**.
 2. **Driver updates** may change how pointers are obtained. Mitigation: offsets computed at every start,
    discovery as second source, and an explicit "no frames seen in 10 s" message.
 3. **32-bit games already running**: only discovery or a 32-bit helper covers them. Start stuttometer first.
@@ -551,8 +638,8 @@ Risks:
    stable between kernels. A missing one disables its object only.
 8. Upstream merges: the guards in `etw_session.hpp` are the most exposed point.
 
-Decisions taken on the four open questions: a warning at every start is enough for anti-cheat, and nothing hides the
-probe; `full` is the default tier on Linux; absent providers leave the average (1.6); the 32-bit helper is postponed, and
+Decisions taken on the four open questions: a warning at every start was enough for anti-cheat at first, now such games are refused
+(2.7), and nothing hides the probe; `full` is the default tier on Linux; absent providers leave the average (1.6); the 32-bit helper is postponed, and
 the "no frames" notice names the case. Still open: which offline game to use for the final test.
 
 ## 9. Evidence
@@ -673,6 +760,11 @@ as upstream has them (1000 and 500 us). To be measured on the real PC: how many 
 - Direct compaction: 1 stall in the kernel's counter, seen, 1.7 ms. The doubt of the prototype is closed.
 - "No frames in 10 s": seen for a program without graphics library and for a paused game.
 - Frames repeated in the VM with ASan/UBSan and with TSan builds: same counts, no report.
+- `vm_regress_disk` failed once on a loaded host with "1 requests under the threshold reported, 1 of the idle task". Not stolen time: the
+  threshold there is 60 s. The test rewrote an entry with the current time between the moment the program read the clock and
+  the moment it read the entry, so the request seemed to start after its end. With more writers: 11 such events in 8 rounds, all with
+  duration 0; none in 8 rounds with a start time 10 s in the past, which the test now writes **[V]**. Real entries are written before the
+  request is sent, so the program is unchanged.
 
 ### 10.4 Known gaps
 

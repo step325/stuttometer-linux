@@ -58,8 +58,9 @@ for name in ("plain", "redacted"):
     log = (folder / "capture.log").read_text()
     checks.that(f"{name}: console total", f"Total reports generated: {len(reports)}" in log)
     checks.that(f"{name}: no Windows terms", not (found := windows_words(folder)), found[:5])
-    checks.that(f"{name}: anti-cheat warning once, before the probes", log.count("writes one breakpoint byte") == 1
-                and "risk for your account" in log and log.index("breakpoint byte") < log.index("Watching the frames"))
+    checks.that(f"{name}: anti-cheat warning and disclaimer once, before the probes",
+                log.count("writes one breakpoint byte") == log.count("DISCLAIMER: ") == 1 and "not liable for bans" in log
+                and log.index("breakpoint byte") < log.index("DISCLAIMER: ") < log.index("Watching the frames"))
 
 process = json.loads(max((out / "plain/reports").glob("*.json"), key=lambda p: p.stat().st_size).read_text())
 checks.that("plain reports name the game", process["trigger"]["target_process"] == "player demo", process["trigger"])

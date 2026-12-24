@@ -181,13 +181,30 @@ static void test_audio_and_missing_evidence() {
     }
 }
 
+// Without a probe shader compilation cannot be seen: a report that blames something by exclusion says so.
+static void test_unobserved_pipelines() {
+    ProviderContext context = all_active();
+    context.user_d3d12_active = context.user_d3d12_supported = false;
+    const DiagnosticReport report = localized(diagnose({}, frame_trigger(), context));
+    STUTTO_ASSERT(report.diagnoses.at(0).hypothesis == "gpu_pipeline_stall");
+    STUTTO_ASSERT_MSG(report.diagnoses[0].summary.find("Shader compilation is not observed") != std::string::npos,
+                      report.diagnoses[0].summary);
+    const nlohmann::json json = JsonReporter().to_json(report);
+    STUTTO_ASSERT(json["environment"]["frame_source"] == "mangohud_log");
+    STUTTO_ASSERT(json["configuration"]["active_providers"]["user_d3d12"] == false);
+    const DiagnosticReport disk = localized(diagnose({make(EventCategory::DISK, 90'000, 4096)}, frame_trigger(), context));
+    STUTTO_ASSERT_MSG(disk.diagnoses.at(0).summary.find("Shader") == std::string::npos, disk.diagnoses[0].summary);
+    const DiagnosticReport seen = localized(diagnose({}));
+    STUTTO_ASSERT(seen.diagnoses.at(0).summary.find("not observed") == std::string::npos);
+}
+
 static void test_outputs() {
     const std::vector<EtwEventRecord> records{make(EventCategory::DPC, 4000, 0), make(EventCategory::DISK, 90'000, 0, 0, 1)};
     DiagnosticReport report = diagnose(records);
     localize_report(report);
     const JsonReporter reporter;
     const nlohmann::json json = reporter.to_json(report);
-    STUTTO_ASSERT(json["environment"]["capture_platform"] == "linux");
+    STUTTO_ASSERT(json["environment"]["capture_platform"] == "linux" && json["environment"]["frame_source"] == "probe");
     for (const bool redact : {false, true}) {
         std::ostringstream console;
         print_report_summary(reporter, report, console, redact);
@@ -209,6 +226,7 @@ int main() {
         test_causes();
         test_kernel_is_not_process_four();
         test_audio_and_missing_evidence();
+        test_unobserved_pipelines();
         test_outputs();
     } catch (const std::exception& e) {
         std::cerr << "[FATAL ERROR] " << e.what() << "\n";

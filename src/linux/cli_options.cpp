@@ -3,6 +3,7 @@
 #include <CLI/CLI.hpp>
 
 #include "linux/display_refresh.hpp"
+#include "stuttometer/linux/frame_source.hpp"
 
 namespace stuttometer::linux_port {
 
@@ -39,6 +40,30 @@ void set_refresh_rate(double hz) {
     linux_impl::force_refresh_rate(hz);
 }
 
+void set_frame_source(const std::string& name) {
+    if (name != "probe" && name != "mangohud") throw CLI::ValidationError("--frame-source", "must be probe or mangohud");
+    select_frame_source(name == "probe" ? FrameSource::PROBE : FrameSource::MANGOHUD_LOG);
+}
+
+// Handled before this parser runs, when they come first. Here they are listed for --help.
+void list_check_commands(CLI::App& app) {
+    constexpr OptionText COMMANDS[] = {
+        {"--check-game", "Say as JSON whether the game in this folder has a known anti-cheat, then exit (4: it has, 5: unclear)"},
+        {"--check-pid", "The same for a running game"},
+    };
+    const auto misplaced = [](const std::string&) { return std::string("must be the first and only option"); };
+    app.add_option(COMMANDS[0].name, COMMANDS[0].text)->type_name("DIR")->check(misplaced)->group("Anti-cheat");
+    app.add_option(COMMANDS[1].name, COMMANDS[1].text)->type_name("PID")->check(misplaced)->group("Anti-cheat");
+    app.add_flag_callback("--disclaimer", [] { throw CLI::ValidationError("--disclaimer", "must be the only option"); },
+                          "Print the disclaimer, then exit")->group("Anti-cheat");
+    app.add_option_function<std::string>("--frame-source", set_frame_source,
+                                         "Where frame times come from. probe: a probe in the graphics driver, refused for games "
+                                         "with a known anti-cheat. mangohud: the log of MangoHud, without touching the game, "
+                                         "but without shader compilation (default: probe)")
+        ->type_name("probe|mangohud")
+        ->group("Anti-cheat");
+}
+
 } // namespace
 
 void adapt_options(CLI::App& app) {
@@ -55,6 +80,7 @@ void adapt_options(CLI::App& app) {
                                     "Refresh rate, 20 to 1000, of the display the game is on (default: the fastest "
                                     "active display)")
         ->group("Detection");
+    list_check_commands(app);
 }
 
 void warn_about_options(const CLI::App& app, std::ostream& err) {

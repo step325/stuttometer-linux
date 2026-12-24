@@ -42,6 +42,7 @@ copy_licenses() { # directory
     cp /opt/sources/bpftool/libbpf/LICENSE.BSD-2-Clause /opt/sources/bpftool/libbpf/LICENSE.LGPL-2.1-only "$1/"
     cp /opt/sources/json/LICENSE.MIT "$1/nlohmann_json.txt"
     cp /opt/sources/cli11/LICENSE "$1/CLI11.txt"
+    cp "$src/docs/linux-port/THIRD-PARTY-DATA.md" "$1/anticheat-data.md"
     # The texts the Debian files refer to.
     cp -L /usr/share/common-licenses/{GPL-2,GPL-3,LGPL-2.1,LGPL-3} "$1/"
 }

@@ -88,6 +88,12 @@ std::string localized_module(const EvidenceItem& item) {
     return item.event_type == "THERMAL_THROTTLE" ? "processor" : "memory management";
 }
 
+// These two causes are named because no other was seen, and one kind could not be seen.
+void add_unobserved_pipelines(Diagnosis& item) {
+    if (item.hypothesis != "gpu_pipeline_stall" && item.hypothesis != "unprofiled_hardware_or_smi_stall") return;
+    item.summary += " Shader compilation is not observed when the frames come from the MangoHud log: it may be the cause.";
+}
+
 void localize_evidence(EvidenceItem& item) {
     item.driver_module = localized_module(item);
     if (item.event_type == "GPU_PIPELINE_STALL") {
@@ -139,6 +145,7 @@ void localize_report(DiagnosticReport& report) {
         if (item.hypothesis == "dpc_isr_spike") replace_all(item.summary, "Driver ", "");
         rewrite(item.summary);
         for (EvidenceItem& evidence : item.evidence) localize_evidence(evidence);
+        if (!report.provider_context.user_d3d12_supported) add_unobserved_pipelines(item);
     }
     localize_attribution(report);
 }

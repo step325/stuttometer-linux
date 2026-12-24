@@ -7,6 +7,8 @@
 #include <memory>
 #include <string_view>
 
+#include "stuttometer/linux/frame_source.hpp"
+
 namespace stuttometer::linux_port {
 
 // Switches off what has no source on this system, so that it is not reported as failed.
@@ -59,6 +61,8 @@ public:
 
     // Cheap when the value does not change: the main loop calls it on every turn.
     void set_target_pid(uint32_t pid) noexcept;
+    // Not 0 once the game was refused for its anti-cheat: end the capture with this exit code.
+    [[nodiscard]] int refusal_exit_code() const noexcept;
     // Before start(): lets the kernel side announce the game the moment it starts.
     void set_target_name(std::string_view name);
     void set_redaction(bool enabled);  // no process ids in messages; before start()

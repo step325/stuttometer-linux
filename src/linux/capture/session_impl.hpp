@@ -11,6 +11,7 @@
 #include "linux/capture/ring_consumer.hpp"
 #include "linux/capture/supervisor.hpp"
 #include "linux/capture/system_translator.hpp"
+#include "linux/mangohud/log_reader.hpp"
 #include "stuttometer/etw_session.hpp"
 
 namespace stuttometer::linux_port {
@@ -45,12 +46,14 @@ public:
     const EventSink sink;
     PresentTranslator frames;
     SystemTranslator system;
+    MangoHudLogReader log;  // empty unless the frames come from it
     RingConsumer frames_consumer;
     RingConsumer system_consumer;
     std::unique_ptr<Supervisor> supervisor;
 
 private:
     static void on_frame_event(void* self, const stt_event& event) noexcept;
+    static void on_frames_drained(void* self, uint64_t watermark_ns) noexcept;
     static void on_system_event(void* self, const stt_event& event) noexcept;
     static void on_system_drained(void* self, uint64_t watermark_ns) noexcept;
     bool wants_memory() const noexcept { return config.enable_kernel_pagefault || config.enable_kernel_memory; }

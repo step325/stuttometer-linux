@@ -17,12 +17,12 @@ fail() { echo "guest: $*" >&2; exit 1; }
 
 wait_for() { # pattern file
     local i
-    for ((i = 0; i < 300; i++)); do
+    for ((i = 0; i < 400; i++)); do
         grep -q -- "$1" "$2" 2>/dev/null && return 0
         sleep 0.1
     done
     cat "$2" >&2
-    fail "no '$1' in $2 after 30 s"
+    fail "no '$1' in $2 after 40 s"
 }
 
 # Capture of one paused game: starts it, attaches, lets it run, stops the capture.
@@ -40,16 +40,36 @@ capture_game() { # out_dir capture_options -- game_options
         grep -q '^State:.T' "/proc/$game/status" 2>/dev/null && break
         sleep 0.05
     done
+    code_bytes "$game" "$dir/before.code"
     "$STT" --run-as player --target-pid "$game" --dump-events "$dir/events.ndjson" --output-dir "$dir" \
         "${options[@]}" >"$dir/capture.log" 2>&1 &
     capture=$!
-    wait_for "Watching the frames" "$dir/capture.log"
+    wait_for "${capture_ready:-Watching the frames}" "$dir/capture.log"
     cp "/proc/$capture/status" "$dir/status.txt"
     kill -CONT "$game"
+    [[ -z "${code_after_s:-}" ]] || { sleep "$code_after_s" && code_bytes "$game" "$dir/during.code"; }
     wait "$game" || fail "the game failed"
     sleep 0.7 # the last trigger needs its post window
     kill -INT "$capture"
     wait "$capture" || { cat "$dir/capture.log" >&2; fail "the capture failed"; }
+}
+
+# First byte of the driver's present function, in the memory of process $1.
+present_offset=$(as_player /payload/game/fake_vkprobe | sed -n 's/^vkQueuePresentKHR \([^ ]*\) .*/\1/p')
+present_byte() {
+    local range map_offset start
+    read -r range _ map_offset _ < <(grep 'r-xp.*libfake_icd.so' "/proc/$1/maps")
+    start=$((0x${range%-*} + present_offset - 0x$map_offset))
+    dd if="/proc/$1/mem" iflag=skip_bytes,count_bytes skip="$start" count=1 status=none | /payload/bin/od -An -tx1 | tr -d ' '
+}
+
+# The code of the graphics libraries as it is in the memory of process $1: a probe changes a byte of it.
+code_bytes() { # pid file
+    local range start end
+    while read -r range _; do
+        start=$((0x${range%-*})) end=$((0x${range#*-}))
+        dd if="/proc/$1/mem" iflag=skip_bytes,count_bytes skip="$start" count=$((end - start)) status=none
+    done < <(grep 'r-xp.*libfake' "/proc/$1/maps") >"$2"
 }
 
 # CPU time the host took away from the VM: "uptime_seconds stolen_ticks cpus" every 50 ms. A timer

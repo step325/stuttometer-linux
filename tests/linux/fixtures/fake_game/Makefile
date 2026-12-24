@@ -6,7 +6,7 @@ WARN := -std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Werror -fno-omit-frame-pointer
 
 ICD := $(OUT)/libfake_icd.so
 LIBS := $(ICD) $(OUT)/libfakevulkan.so $(OUT)/libfakeegl.so $(OUT)/libfakegl.so
-GAME_SRC := main.c api.c options.c stalls.c stall_memory.c stall_cpu.c stall_pipeline.c truth.c
+GAME_SRC := main.c api.c options.c stalls.c stall_memory.c stall_cpu.c stall_pipeline.c truth.c mangohud_log.c
 
 all: $(OUT)/fake_game $(OUT)/fake_vkprobe $(LIBS)
 

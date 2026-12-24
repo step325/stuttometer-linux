@@ -33,10 +33,6 @@ constexpr std::array<ExportedCall, 8> EXPORTED_CALLS{{
     {"win32u.so", "win32u_vkQueuePresentKHR", STT_API_VK_PRESENT},  // Wine, when a layer hides the driver
 }};
 
-constexpr std::array<const char*, 5> LIBRARY_DIRS{"/usr/lib", "/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/lib32",
-                                                  "/usr/lib/i386-linux-gnu"};
-constexpr std::array<const char*, 4> LIBRARY_NAMES{"libvulkan.so.1", "libEGL.so.1", "libGL.so.1", "libGLX.so.0"};
-
 bool is_pipeline(stt_api api) noexcept {
     return api == STT_API_VK_GRAPHICS_PIPELINE || api == STT_API_VK_COMPUTE_PIPELINE;
 }
@@ -69,6 +65,7 @@ UniqueFd open_mapping(uint32_t pid, const FileMapping& mapping, struct stat& inf
 
 BindResult TargetBinder::bind(uint32_t pid) {
     unbind();
+    refusal_ = {.verdict = AntiCheatVerdict::NONE_RECOGNIZED};
     UniqueFd pidfd(static_cast<int>(syscall(SYS_pidfd_open, pid, 0)));
     if (!pidfd) return BindResult::GONE;
     const bool owned = linux_impl::is_owned_by(pid, owner_);
@@ -81,24 +78,41 @@ BindResult TargetBinder::bind(uint32_t pid) {
         pidfd_.reset();
         return BindResult::FOREIGN_USER;
     }
+    if (guard_) identity_ = guard_.identify(pid);  // before the check: a later change starts a new one
+    if (guard_ && !keep_if_clear(guard_.inspect(pid))) return is_target_alive() ? BindResult::REFUSED : BindResult::GONE;
     pid_ = pid;
-    mode_ = Mode::ONE_PROCESS;
     return BindResult::BOUND;
 }
 
-void TargetBinder::bind_all_processes() {
-    unbind();
-    mode_ = Mode::ALL_PROCESSES;
+bool TargetBinder::keep_if_clear(GameInspection inspection) {
+    if (inspection.allows_probes()) return true;
+    remove_probes();
+    pid_ = 0;
+    refusal_ = std::move(inspection);
+    return false;
 }
 
-void TargetBinder::unbind() noexcept {
+bool TargetBinder::recheck() {
+    if (pid_ == 0 || !guard_) return false;
+    std::string identity = guard_.identify(pid_);
+    if (identity == identity_) return keep_if_clear(guard_.recheck(pid_));
+    // The process started another program: what was cleared is no longer there. A folder takes a while to search.
+    remove_probes();
+    identity_ = std::move(identity);
+    return keep_if_clear(guard_.inspect(pid_));
+}
+
+void TargetBinder::remove_probes() noexcept {
     probes_.clear();
     probe_ids_.clear();
     seen_files_.clear();
+    has_present_probe_ = false;
+}
+
+void TargetBinder::unbind() noexcept {
+    remove_probes();
     pidfd_.reset();
     pid_ = 0;
-    mode_ = Mode::IDLE;
-    has_present_probe_ = false;
     has_stale_library_ = false;
 }
 
@@ -120,11 +134,7 @@ bool TargetBinder::is_graphics_file(std::string_view path) const noexcept {
 }
 
 void TargetBinder::scan() {
-    if (mode_ == Mode::ONE_PROCESS) scan_process();
-    if (mode_ == Mode::ALL_PROCESSES) scan_system_libraries();
-}
-
-void TargetBinder::scan_process() {
+    if (!recheck()) return;
     for (const FileMapping& mapping : read_mappings(pid_)) {
         if (mapping.deleted) {
             has_stale_library_ = has_stale_library_ || is_graphics_file(mapping.path);
@@ -134,19 +144,6 @@ void TargetBinder::scan_process() {
         struct stat info {};
         const UniqueFd fd = open_mapping(pid_, mapping, info);
         if (fd) inspect_file(fd.get(), {info.st_dev, info.st_ino});
-    }
-}
-
-void TargetBinder::scan_system_libraries() {
-    std::vector<std::string> paths;
-    for (const char* dir : LIBRARY_DIRS) {
-        for (const char* name : LIBRARY_NAMES) paths.push_back(std::string(dir) + "/" + name);
-    }
-    for (const DriverFile& file : drivers_.files) paths.push_back(file.path);
-    for (const std::string& path : paths) {
-        struct stat info {};
-        const UniqueFd fd = open_regular(path, info);
-        if (fd && seen_files_.emplace(info.st_ino, path).second) inspect_file(fd.get(), {info.st_dev, info.st_ino});
     }
 }
 
@@ -175,7 +172,7 @@ void TargetBinder::add_probe(int fd, const FileId& id, const ElfFile& elf, CallS
     const ProbeId probe_id{id.first, id.second, site.file_offset, is_pipeline(site.api)};
     if (probe_ids_.contains(probe_id)) return;
     site.is_32bit = elf.is_32bit();
-    auto probe = attach_(mode_ == Mode::ALL_PROCESSES ? -1 : static_cast<int>(pid_), fd, site);
+    auto probe = attach_(static_cast<int>(pid_), fd, site);
     if (!probe) return;
     probe_ids_.insert(probe_id);
     probes_.push_back(std::move(probe));
@@ -183,8 +180,7 @@ void TargetBinder::add_probe(int fd, const FileId& id, const ElfFile& elf, CallS
 }
 
 void TargetBinder::on_function_address(uint32_t pid, stt_api api, uint64_t address) {
-    if (mode_ == Mode::IDLE || (mode_ == Mode::ONE_PROCESS && pid != pid_)) return;
-    if (mode_ == Mode::ALL_PROCESSES && !linux_impl::is_owned_by(pid, owner_)) return;
+    if (pid != pid_ || !recheck()) return;
     for (const FileMapping& mapping : read_mappings(pid)) {
         if (address < mapping.start || address >= mapping.end || mapping.deleted) continue;
         struct stat info {};

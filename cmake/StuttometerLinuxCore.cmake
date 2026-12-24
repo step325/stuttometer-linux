@@ -16,6 +16,10 @@ target_sources(stuttometer_core PRIVATE
   src/linux/display_linux.cpp
   src/linux/redaction_linux.cpp
   src/linux/redaction_paths_linux.cpp
+  src/linux/anticheat/signatures.cpp
+  src/linux/anticheat/game_location.cpp
+  src/linux/anticheat/process_facts.cpp
+  src/linux/anticheat/inspection.cpp
 )
 
 find_package(Threads REQUIRED)

@@ -49,8 +49,10 @@ target_sources(stuttometer_core PRIVATE
   src/linux/capture/routine_names.cpp  # load_kernel_modules() names interrupt handlers with it
   src/linux/cli_options.cpp
   src/linux/config_file.cpp
+  src/linux/notices.cpp
   src/linux/platform_text_linux.cpp
   src/linux/report_text.cpp
+  src/linux/anticheat/check_command.cpp
 )
 
 add_library(stuttometer_capture STATIC
@@ -69,10 +71,14 @@ add_library(stuttometer_capture STATIC
   src/linux/capture/sampler.cpp
   src/linux/capture/session_state.cpp
   src/linux/capture/supervisor.cpp
+  src/linux/capture/supervisor_notices.cpp
   src/linux/capture/system_translator.cpp
   src/linux/capture/target_binder.cpp
   src/linux/capture/vk_offsets.cpp
   src/linux/capture/vk_probe_process.cpp
+  src/linux/mangohud/log_finder.cpp
+  src/linux/mangohud/log_parser.cpp
+  src/linux/mangohud/log_reader.cpp
 )
 add_dependencies(stuttometer_capture stuttometer_bpf)
 target_include_directories(stuttometer_capture PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${_bpf_src})

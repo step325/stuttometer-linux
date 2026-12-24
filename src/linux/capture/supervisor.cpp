@@ -1,6 +1,7 @@
 #include "linux/capture/supervisor.hpp"
 
 #include <iostream>
+#include <utility>
 
 #include <unistd.h>
 
@@ -15,7 +16,8 @@ constexpr int STEP_INTERVAL_MS = 100;
 constexpr uint64_t MS = 1'000'000;
 constexpr uint64_t SEARCH_INTERVAL_NS = 250 * MS;    // until the game loads a graphics library
 constexpr uint64_t RESCAN_INTERVAL_NS = 2000 * MS;   // libraries loaded later
-constexpr uint64_t SILENCE_NOTICE_NS = 10'000 * MS;
+constexpr uint64_t CHECK_INTERVAL_NS = 250 * MS;     // an anti-cheat may be loaded at any time
+constexpr uint64_t DOUBT_LIMIT_NS = 5000 * MS;       // a game that starts or ends cannot be read for a moment
 constexpr auto DRIVER_QUERY_TIMEOUT = std::chrono::seconds(5);
 constexpr uint32_t NO_PROCESS = STT_NO_PROCESS;
 
@@ -26,12 +28,18 @@ TargetBinder::AttachCall make_attach(BpfPrograms& programs) {
     };
 }
 
+ProbeGuard make_guard(const std::atomic<bool>& cancel) {
+    const InspectionLimits limits{.cancel = &cancel};
+    return {[limits](uint32_t pid) { return inspect_game_process(pid, limits); }, inspect_loaded_modules, identify_program};
+}
+
 } // namespace
 
 Supervisor::Supervisor(BpfPrograms& programs, const TriggerEngine& engine, const EventSink& sink,
                        const std::atomic<uint64_t>& present_count, const SupervisorOptions& options)
     : programs_(programs), engine_(engine), sink_(sink), present_count_(present_count), options_(options),
-      binder_(getuid(), options.probe_pipelines, make_attach(programs)) {
+      binder_(getuid(), options.probe_pipelines, options.log ? TargetBinder::AttachCall{} : make_attach(programs),
+              options.log ? ProbeGuard{} : make_guard(stop_requested_)) {
     // An empty filter means "every process": close it before the caller attaches anything.
     apply_filter(NO_PROCESS);
 }
@@ -72,10 +80,13 @@ void Supervisor::run() noexcept {
 void Supervisor::step() {
     const uint64_t now_ns = get_current_qpc();
     follow_target(now_ns);
-    if (options_.probe_frames) {
+    if (refusal_exit_code() != 0) return;  // the main loop is about to end the capture
+    if (options_.log != nullptr) {
+        follow_log(now_ns);
+    } else {
         place_probes(now_ns);
-        report_silence(now_ns);
     }
+    report_silence(now_ns);
     sample_counters(now_ns);
 }
 
@@ -92,27 +103,24 @@ void Supervisor::follow_target(uint64_t now_ns) {
         return;
     }
     // While waiting for a named game nothing else is observed.
-    const Follow wanted = engine_.is_target_waiting() ? Follow::NOTHING : Follow::EVERYTHING;
-    if (follow_ == wanted) return;
-    follow_ = wanted;
+    if (follow_ == Follow::NOTHING) return;
+    follow_ = Follow::NOTHING;
     bound_pid_ = 0;
-    next_scan_ns_ = 0;
-    if (wanted == Follow::EVERYTHING) {
-        binder_.bind_all_processes();
-        apply_filter(0);
-    } else {
-        apply_filter(NO_PROCESS);
-        binder_.unbind();
-    }
+    next_scan_ns_ = doubt_ns_ = 0;
+    apply_filter(NO_PROCESS);
+    binder_.unbind();
+    if (options_.log != nullptr) options_.log->follow(0, UniqueFd());
 }
 
 void Supervisor::bind_target(uint32_t pid, uint64_t now_ns) {
     follow_ = Follow::ONE;
     bound_pid_ = pid;
     bound_ns_ = now_ns;
-    next_scan_ns_ = 0;
+    next_scan_ns_ = next_check_ns_ = doubt_ns_ = 0;
     silence_reported_ = false;
     ready_reported_ = false;
+    log_id_ = {};
+    if (options_.log != nullptr) options_.log->follow(0, UniqueFd());
     presents_at_bind_ = present_count_.load(std::memory_order_relaxed);
     const BindResult result = binder_.bind(pid);
     apply_filter(result == BindResult::BOUND ? pid : NO_PROCESS);
@@ -123,30 +131,56 @@ void Supervisor::bind_target(uint32_t pid, uint64_t now_ns) {
     }
 }
 
-std::string Supervisor::target_label() const {
-    return options_.redact ? "a redacted process" : "process " + std::to_string(bound_pid_);
+// Returns whether the target may have probes. A refusal is final only when an anti-cheat was found, or when
+// the target still cannot be checked after a while; until then it has no probe either.
+bool Supervisor::check_guard(uint64_t now_ns) {
+    if (follow_ != Follow::ONE) return true;
+    if (doubt_ns_ != 0 && now_ns >= next_check_ns_ && binder_.is_target_alive()) {
+        if (binder_.bind(bound_pid_) == BindResult::BOUND) {
+            doubt_ns_ = next_scan_ns_ = 0;
+            apply_filter(bound_pid_);
+        }
+        next_check_ns_ = now_ns + CHECK_INTERVAL_NS;
+    } else if (doubt_ns_ == 0 && now_ns >= next_check_ns_) {
+        binder_.recheck();
+        next_check_ns_ = now_ns + CHECK_INTERVAL_NS;
+    }
+    if (binder_.refusal().allows_probes()) return true;
+    if (doubt_ns_ == 0) {
+        doubt_ns_ = now_ns;
+        apply_filter(NO_PROCESS);
+    }
+    const bool is_certain = binder_.refusal().verdict == AntiCheatVerdict::ANTI_CHEAT;
+    if (is_certain || (now_ns >= doubt_ns_ + DOUBT_LIMIT_NS && binder_.is_target_alive())) refuse();
+    return false;
 }
 
 void Supervisor::place_probes(uint64_t now_ns) {
+    // First, while there is no probe: this can take seconds, and the guard does not run meanwhile.
+    if (!drivers_queried_) query_drivers();
+    if (!check_guard(now_ns)) return;
     FunctionAddress item;
     while (addresses_.pop(item)) binder_.on_function_address(item.pid, item.api, item.address);
     if (now_ns >= next_scan_ns_) {
         binder_.scan();
         next_scan_ns_ = now_ns + (binder_.has_present_probe() ? RESCAN_INTERVAL_NS : SEARCH_INTERVAL_NS);
     }
-    if (!drivers_queried_) query_drivers();
-    if (follow_ != Follow::ONE || ready_reported_) return;
-    if (binder_.has_stale_library()) {
-        // Offsets of the new file mean nothing in the old code, so that file gets no probe.
-        ready_reported_ = silence_reported_ = true;
-        std::cerr << "error: [STUTTOMETER] A graphics library of " << target_label()
-                  << " was replaced on disk while it was running (driver update). It is not probed and frames may be "
-                     "missing: restart the game.\n";
-    } else if (binder_.has_present_probe()) {
-        ready_reported_ = true;
-        std::cerr << "info: [STUTTOMETER] Watching the frames of " << target_label() << " ("
-                  << binder_.probe_count() << " probes).\n";
+    if (check_guard(now_ns)) report_ready();  // the searches above check as well
+}
+
+// The log is found through the open files of the target: nothing in it is touched.
+void Supervisor::follow_log(uint64_t now_ns) {
+    if (follow_ != Follow::ONE) return;
+    if (now_ns >= next_scan_ns_ && binder_.is_target_alive()) {
+        LogSearch search = find_mangohud_log(bound_pid_, log_id_);
+        const bool has_log = search.file || search.is_current_open;
+        if (search.file) {
+            log_id_ = search.id;
+            options_.log->follow(bound_pid_, std::move(search.file));
+        }
+        next_scan_ns_ = now_ns + (has_log ? RESCAN_INTERVAL_NS : SEARCH_INTERVAL_NS);
     }
+    report_ready();
 }
 
 void Supervisor::query_drivers() {
@@ -158,7 +192,6 @@ void Supervisor::query_drivers() {
                   << "). Start stuttometer before the game, so that they can be learned from it.\n";
     }
     binder_.set_drivers(std::move(drivers));
-    binder_.scan();
 }
 
 void Supervisor::sample_counters(uint64_t now_ns) {
@@ -167,21 +200,6 @@ void Supervisor::sample_counters(uint64_t now_ns) {
     }
     if (options_.sample_thermal) {
         for (const EtwEventRecord& record : thermal_.sample(now_ns)) sink_.emit(record, RingLane::USER);
-    }
-}
-
-void Supervisor::report_silence(uint64_t now_ns) {
-    if (follow_ != Follow::ONE || silence_reported_ || now_ns < bound_ns_ + SILENCE_NOTICE_NS) return;
-    if (!binder_.is_target_alive()) return;
-    silence_reported_ = true;
-    if (present_count_.load(std::memory_order_relaxed) != presents_at_bind_) return;
-    std::cerr << "warn: [STUTTOMETER] No frames seen from " << target_label() << " in 10 s. ";
-    if (!binder_.has_present_probe()) {
-        std::cerr << "It has not loaded a graphics library: is it a launcher, or the wrong process?\n";
-    } else {
-        std::cerr << "Possible causes: it is paused or minimised; it is a 32-bit game that was already running "
-                     "(start stuttometer first, then the game); it brings its own graphics driver "
-                     "(Flatpak: same remedy).\n";
     }
 }
 

@@ -7,6 +7,7 @@
 #include <iostream>
 
 #include "linux/capture/compositor.hpp"
+#include "linux/notices.hpp"
 #include "stuttometer/ndjson_writer.hpp"
 
 namespace stuttometer::linux_port {
@@ -21,10 +22,9 @@ uint64_t utc_as_filetime() noexcept {
            static_cast<uint64_t>(now.tv_nsec) / 100ULL;
 }
 
-void print_probe_notice() {
-    std::cerr << "warn: [STUTTOMETER] To see frames, the capture writes one breakpoint byte into the graphics driver code\n"
-                 "mapped in the game, and removes it at the end. How anti-cheat systems react to this is not known.\n"
-                 "Do not use it on games with anti-cheat unless you accept the risk for your account.\n";
+void print_notices(FrameSource source) {
+    std::cerr << "warn: [STUTTOMETER] " << (source == FrameSource::PROBE ? probe_notice_text() : log_notice_text())
+              << disclaimer_text();
 }
 
 // Returns whether the subsystem runs; if not, says what is missing from the reports and why.
@@ -47,6 +47,14 @@ void CaptureSession::Impl::on_frame_event(void* self, const stt_event& event) no
     if (impl.supervisor) impl.supervisor->on_function_address({event.pid, static_cast<stt_api>(event.c), event.a});
 }
 
+// The log is read by the thread that handles the frames ring, so that one thread feeds the translator, and
+// before the watermark is published, so that it covers these frames as well.
+void CaptureSession::Impl::on_frames_drained(void* self, uint64_t) noexcept {
+    auto& impl = *static_cast<Impl*>(self);
+    impl.log.poll([](void* context, const stt_event& event) noexcept { static_cast<Impl*>(context)->frames.on_event(event); },
+                  self);
+}
+
 void CaptureSession::Impl::on_system_event(void* self, const stt_event& event) noexcept {
     static_cast<Impl*>(self)->system.on_event(event);
 }
@@ -61,7 +69,7 @@ bool CaptureSession::Impl::start_frames(BpfPrograms& programs) {
         return false;
     }
     user_error = static_cast<uint32_t>(frames_consumer.start(
-        programs.frames_ring_fd(), programs.process_ring_fd(), {on_frame_event, [](void*, uint64_t) noexcept {}, this}));
+        programs.frames_ring_fd(), programs.process_ring_fd(), {on_frame_event, on_frames_drained, this}));
     if (user_error != 0) return false;
     ProviderStatus& status = providers;
     status.dxgi_enabled = true;
@@ -95,12 +103,13 @@ SessionStartResult CaptureSession::Impl::start() {
         user_error = kernel_error = EPERM;
         return SessionStartResult::FAILED;
     }
-    print_probe_notice();
+    const FrameSource source = selected_frame_source();
+    print_notices(source);
     providers = {};
     // Consumers need the pointer before the first event, the supervisor thread starts last.
     supervisor = std::make_unique<Supervisor>(
         *programs, engine, sink, frames.present_count(),
-        SupervisorOptions{true, config.enable_d3d12, config.enable_kernel_memory, config.enable_processor_power,
+        SupervisorOptions{source == FrameSource::MANGOHUD_LOG ? &log : nullptr, config.enable_d3d12, config.enable_kernel_memory, config.enable_processor_power,
                           target_name, redact});
     supervisor->set_target(target_pid.load(std::memory_order_acquire));
 

@@ -175,7 +175,7 @@ LinkPtr BpfPrograms::attach_uprobe(const char* program, int pid, int file_fd, co
 
 CallProbe BpfPrograms::attach_call(int pid, int file_fd, const CallSite& site) {
     const char* prefix = program_prefix(site.api);
-    if (prefix == nullptr || !is_loaded(Subsystem::FRAMES)) return {};
+    if (pid <= 0 || prefix == nullptr || !is_loaded(Subsystem::FRAMES)) return {};
     g_first_warning.clear();
     CallProbe probe;
     probe.leave = attach_uprobe((std::string(prefix) + "_leave").c_str(), pid, file_fd, site, true);

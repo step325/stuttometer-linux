@@ -92,6 +92,7 @@ template <typename ConfigT>
 #if !defined(_WIN32)
     p_ctx.user_dwm_supported = false;
     p_ctx.user_vram_paging_supported = false;
+    p_ctx.user_d3d12_supported = linux_port::selected_frame_source() == linux_port::FrameSource::PROBE;
 #endif
     return p_ctx;
 }

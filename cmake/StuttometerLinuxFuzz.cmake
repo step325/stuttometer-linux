@@ -8,7 +8,7 @@ option(STUTTO_FUZZ "Build the libFuzzer harnesses (requires clang)" OFF)
 
 set(_fuzz_src ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux/fuzz)
 set(_fuzz_seeds ${CMAKE_CURRENT_BINARY_DIR}/fuzz/seeds)
-set(_fuzz_harnesses elf maps vkprobe events text names config_gui config_cli redaction)
+set(_fuzz_harnesses elf maps vkprobe events text names config_gui config_cli redaction mangohud anticheat)
 
 # ------------------------------------------------------------------------------
 # Seeds that are built rather than stored
@@ -73,6 +73,8 @@ get_target_property(_fuzz_core_sources stuttometer_core SOURCES)
 add_library(stuttometer_fuzz_code STATIC EXCLUDE_FROM_ALL
   ${_fuzz_core_sources}
   src/linux/terminal_filter.cpp
+  src/linux/mangohud/log_parser.cpp
+  src/linux/mangohud/log_reader.cpp
   src/linux/capture/elf_symbols.cpp
   src/linux/capture/present_translator.cpp
   src/linux/capture/process_maps.cpp

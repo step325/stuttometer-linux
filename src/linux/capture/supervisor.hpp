@@ -14,12 +14,14 @@
 #include "linux/capture/sampler.hpp"
 #include "linux/capture/target_binder.hpp"
 #include "linux/capture/wake_event.hpp"
+#include "linux/mangohud/log_finder.hpp"
+#include "linux/mangohud/log_reader.hpp"
 #include "stuttometer/trigger_engine.hpp"
 
 namespace stuttometer::linux_port {
 
 struct SupervisorOptions {
-    bool probe_frames{true};
+    MangoHudLogReader* log{nullptr};  // when set, frames come from here and no probe is ever placed
     bool probe_pipelines{true};
     bool sample_swap{true};
     bool sample_thermal{true};
@@ -40,11 +42,13 @@ public:
 
     // 0 means no fixed target. Safe on any thread; wakes the supervisor only on a change.
     void set_target(uint32_t pid) noexcept;
+    // Not 0 once a game was refused: the capture has to end with this exit code.
+    int refusal_exit_code() const noexcept { return refusal_exit_code_.load(std::memory_order_acquire); }
     // Called by the frames consumer.
     void on_function_address(const FunctionAddress& item) noexcept;
 
 private:
-    enum class Follow : uint8_t { UNSET, NOTHING, ONE, EVERYTHING };
+    enum class Follow : uint8_t { UNSET, NOTHING, ONE };
 
     void run() noexcept;
     void step();
@@ -53,6 +57,10 @@ private:
     void bind_target(uint32_t pid, uint64_t now_ns);
     void place_probes(uint64_t now_ns);
     void query_drivers();
+    bool check_guard(uint64_t now_ns);
+    void refuse();
+    void follow_log(uint64_t now_ns);
+    void report_ready();
     void sample_counters(uint64_t now_ns);
     void report_silence(uint64_t now_ns);
     void apply_filter(uint32_t tgid) noexcept;
@@ -67,6 +75,7 @@ private:
     WakeEvent cancel_;
     std::atomic<bool> stop_requested_{false};
     std::atomic<uint32_t> requested_pid_{0};
+    std::atomic<int> refusal_exit_code_{0};
     AddressQueue addresses_;
 
     // Supervisor thread only.
@@ -78,6 +87,9 @@ private:
     uint64_t bound_ns_{0};
     uint64_t presents_at_bind_{0};
     uint64_t next_scan_ns_{0};
+    uint64_t next_check_ns_{0};
+    uint64_t doubt_ns_{0};  // since when the target could not be checked; 0: no doubt
+    LogId log_id_{};
     bool drivers_queried_{false};
     bool silence_reported_{false};
     bool ready_reported_{false};

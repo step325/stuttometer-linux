@@ -7,11 +7,16 @@ shader compilation, disk, page faults, CPU contention, interrupts, memory pressu
 This is the command line program of [Stuttometer](https://github.com/xdr0p/stuttometer) with a Linux capture
 backend. The detection and diagnosis code is the same as on Windows. There is no graphical interface.
 
-> **Anti-cheat: read this first.** To see frames, the capture writes one breakpoint byte into the graphics driver
-> code mapped in the game, and removes it at the end. It injects no library and changes no game data, but an
+> **Anti-cheat: read this first.** To see frames, the capture normally writes one breakpoint byte into the graphics
+> driver code mapped in the game, and removes it at the end. It injects no library and changes no game data, but an
 > anti-cheat that checks code in memory could notice. How EAC, BattlEye, VAC and others react is **not known**.
-> Do not use it on games with anti-cheat unless you accept the risk for your account. The program hides nothing and
-> prints this warning at every start.
+> The program therefore **refuses** games in which it recognizes an anti-cheat, and no option changes that. The recognition is
+> incomplete: "none recognized" does not mean "none present". For those games there is a
+> [mode without probes](#games-with-anti-cheat). The program hides nothing.
+>
+> **Disclaimer.** Stuttometer is provided as is, without warranty of any kind. You are responsible for how you use it, with
+> your own games and accounts. The authors are not liable for bans, suspended accounts, lost data or any other damage.
+> The same text is printed at every start and by `--disclaimer`.
 
 ## Requirements
 
@@ -32,6 +37,8 @@ sudo ./stuttometer -t Game.exe --output-dir reports --redact --redact-addresses 
 
 Stop with Ctrl+C. Start it **before** the game when you can: the probes are then in place from the first frame.
 
+- The game must be named, with `-t` or `--target-pid`. Watching every program at once, as on Windows, would put probes into
+  games that were not checked for an anti-cheat.
 - From a root shell add `--run-as USER`. The program never captures as root.
 - `--refresh-hz` sets the refresh rate of the display the game is on. Without it the fastest active display is
   assumed, and the choice is printed at the start.
@@ -46,6 +53,52 @@ Reports have the same schema as on Windows, so existing tools can read them. Nam
 `DXGI_PRESENT_STUTTER` or `d3d12_shader_pso_compilation_stall` are identifiers and stay; the readable texts use Linux
 terms. `environment.capture_platform` is `linux`.
 
+| Exit code | Meaning |
+|---|---|
+| 0 | ended normally |
+| 1 | could not start, or an error while running |
+| 2 | mistake in the options |
+| 3 | `--self-check` found a problem |
+| 4 | an anti-cheat was recognized: no probe was placed, or all were removed |
+| 5 | the game could not be checked for an anti-cheat, which counts as 4 |
+
+## Games with anti-cheat
+
+`--frame-source mangohud` takes the frame times from the log of [MangoHud](https://github.com/flightlessmango/MangoHud)
+and never touches the game: no probe, no write, no helper program. The causes still come from the kernel. Tested with MangoHud 0.8.4.
+
+1. Once: `mkdir -p ~/stuttometer-logs`. MangoHud does not create the folder.
+2. In Steam, Properties, Launch Options of the game:
+
+   ```
+   MANGOHUD_CONFIG=autostart_log=1,output_folder=~/stuttometer-logs mangohud %command%
+   ```
+3. Start stuttometer, then the game:
+
+   ```bash
+   sudo ./stuttometer -t Game.exe --frame-source mangohud --output-dir reports
+   ```
+
+MangoHud is itself a library that is loaded into the game. It is in common use, but **not even for MangoHud is there a
+guarantee**: whether a game accepts it is the decision of its anti-cheat.
+
+- **Shader compilation is not seen** in this mode. A report that blames the GPU by exclusion says so, and lists `user_d3d12` as
+  inactive. `environment.frame_source` is `mangohud_log`.
+- The log does not name the thread that draws. A busy CPU is blamed on any thread of the game, with less confidence.
+- The first 2 to 3 seconds of frames are missing: MangoHud starts its log after one second, and the clock is then calibrated.
+- `autostart_log=1` is needed. Do not add `no_display`, with which MangoHud never starts the log, nor `log_interval`, with
+  which it does not write every frame. The settings above replace those of your `MangoHud.conf`.
+- The log grows by about 0.1 KB per frame, 20 MB per hour at 60 FPS, and stuttometer does not delete it.
+
+**What the check looks at**: names of files in the folder of the game, files loaded in its process, and a list of about 670 Steam
+games. The list is the only way to see VAC. It is repeated every 0.25 s while the probes are in place. The check needs no
+root and no network, and can be used alone. It prints JSON and ends with exit code 0, 4 or 5:
+
+```bash
+./stuttometer --check-game ~/.local/share/Steam/steamapps/common/Game
+./stuttometer --check-pid 12345
+```
+
 ## Privileges
 
 Loading eBPF programs needs root. Everything else runs as you, without any capability:
@@ -57,6 +110,8 @@ Loading eBPF programs needs root. Everything else runs as you, without any capab
    `/proc/self/status` and that root cannot be regained. Any doubt ends the program.
 5. Only now read the other options, the config file, the game's files, and create reports.
 
+With `--frame-source mangohud` the frame programs are loaded but never attached.
+
 The eBPF programs only observe. A test fails if one starts to use a helper that writes to a process, changes a return
 value or sends a signal. Processes of other users are refused, by the program and again inside the kernel for frame
 probes, memory events and process events. No network access, no telemetry.
@@ -67,8 +122,8 @@ Never install the binary setuid or with `setcap`: every local user could then ob
 
 | Cause or signal | Linux source | State |
 |---|---|---|
-| Frame times | uprobes on the driver's present, EGL, GLX | covered |
-| Shader compilation | driver's Vulkan pipeline creation, which DXVK and VKD3D-Proton use | replaces D3D12 PSO |
+| Frame times | uprobes on the driver's present, EGL, GLX; or the MangoHud log | covered |
+| Shader compilation | driver's Vulkan pipeline creation, which DXVK and VKD3D-Proton use | replaces D3D12 PSO; absent with the MangoHud log |
 | Interrupts (DPC, ISR) | softirq and hardware interrupt handlers | replaces DPC, covers ISR |
 | Disk | block layer, plus the time a game thread waits for storage | covered |
 | CPU contention | scheduler switches and wakeups | covered |
@@ -87,6 +142,8 @@ A signal that is absent is listed as inactive in every report, and is never name
 
 ## Known limits
 
+- **Anti-cheats** are recognized by known names. A new, renamed or server-side one is not. A game that loads its anti-cheat
+  while it runs has a probe until the next check, at most 0.25 s later plus the time to remove it.
 - **32-bit games that are already running** are not seen. Start stuttometer first, then the game.
 - **Frame generation**: frames made inside the driver may not pass through the probed function. Not tested.
 - **Flatpak** games may bring their own driver: start stuttometer first. Not tested.
@@ -146,9 +203,12 @@ what the game measured itself. Nothing is loaded into the kernel of the host.
 | `exports` | all output formats, rotation, `--redact` |
 | `isolation` | other users: not observed, and unable to cause losses |
 | `lifecycle` | signals, a game that dies or restarts, a replaced driver |
+| `anticheat` | a game with an anti-cheat: not one byte of its graphics code changes; one that is loaded later: probes removed |
+| `no_probe` | frames from a MangoHud log, causes from the kernel, code of the game unchanged |
 | `faults` | missing kernel function, full ring buffer, full disk |
 | `soak` | memory and descriptors; `CAPTURE_REPEAT=10 VM_LIMIT=800 tests/linux/vm/capture/run_capture_test.sh build-linux soak` runs 10 minutes |
 
 `run_capture_test.sh build-linux cost` prints a cost table and judges nothing.
 
-More: [DESIGN.md](DESIGN.md) for how it works and why, [upstream-notes.md](upstream-notes.md) for findings about the shared code.
+More: [DESIGN.md](DESIGN.md) for how it works and why, [upstream-notes.md](upstream-notes.md) for findings about the shared code,
+[THIRD-PARTY-DATA.md](THIRD-PARTY-DATA.md) for the origin and licences of the anti-cheat lists.

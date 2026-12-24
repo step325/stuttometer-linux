@@ -3,17 +3,16 @@
 as_stranger() { exec /payload/bin/setpriv --reuid 1001 --regid 1001 --clear-groups "$@"; }
 game=(/payload/game/fake_game --threads --present-us 500 --present-via procaddr)
 
-# No target: every process that maps the driver is probed, but only the user's may report.
+# Another user plays with the same driver at the same time: only the target may be seen.
 dir="$VM_OUT/foreign"
 mkdir -p "$dir" && chmod 777 "$dir"
 as_player "${game[@]}" --wait-stop --fps 60 --duration-s 2 --out "$dir/truth.json" &
 own=$!
 as_stranger "${game[@]}" --wait-stop --fps 60 --duration-s 2 --out "$dir/stranger.json" &
 stranger=$!
-"$STT" --run-as player --dump-events "$dir/events.ndjson" --output-dir "$dir" >"$dir/capture.log" 2>&1 &
+"$STT" --run-as player --target-pid "$own" --dump-events "$dir/events.ndjson" --output-dir "$dir" >"$dir/capture.log" 2>&1 &
 capture=$!
-wait_for "writes one breakpoint byte" "$dir/capture.log"
-sleep 2 # the driver query and the probes follow
+wait_for "Watching the frames" "$dir/capture.log"
 kill -CONT "$own" "$stranger"
 wait "$own" "$stranger"
 sleep 0.5
