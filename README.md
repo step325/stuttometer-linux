@@ -42,6 +42,7 @@ Done:
 - [x] Version numbers of this fork (`0.16.2-linux.N`), one command to make a release, an installer for the home folder
 - [x] First release published on GitHub: `0.16.2-linux.1`, built by the release workflow and tried in a virtual machine on a
   CPU without AVX
+- [x] Launcher as a ready-made program in the release archive, installed with a menu entry where the system has Qt 6.8 or newer
 - [x] The Windows build and its tests still pass with the port (the workflow of the original, on this fork)
 
 Next:
@@ -53,7 +54,6 @@ Next:
 - [ ] Pressure on GPU memory with the NVIDIA driver
 - [ ] Audio dropouts inside the PipeWire graph
 - [ ] Test run on the 6.6 kernel
-- [ ] Launcher as a ready-made program in the release archive (today it is built from the sources)
 - [ ] Ask the author of the original whether the port can become part of it
 
 ## Requirements
@@ -70,12 +70,25 @@ Download the archive of the newest version and `SHA256SUMS` from the
 
 ```bash
 sha256sum -c SHA256SUMS                         # the download is complete
-tar -xf stuttometer-0.16.2-linux.1-x86_64.tar.gz
-cd stuttometer-0.16.2-linux.1-x86_64
-./install.sh                                    # copies the two programs to ~/.local/bin, without root
+tar -xf stuttometer-0.16.2-linux.2-x86_64.tar.gz
+cd stuttometer-0.16.2-linux.2-x86_64
+./install.sh                                    # copies the programs to ~/.local/bin, without root
 ```
 
-`./install.sh --uninstall` removes them. The script never replaces or removes a file that it did not install itself. The programs
+The graphical [launcher](#launcher) is in the archive too. It uses the Qt of your system, **6.8 or newer**, so the script starts it
+once without a window: where that fails it leaves the launcher out, says which library is missing or too old, and installs the rest.
+After installing Qt run `./install.sh` again.
+
+| Distribution | Launcher of the archive |
+|---|---|
+| Debian 13, Ubuntu 26.04 | runs, tried with their Qt 6.8.2 and 6.10.2 (package `libqt6widgets6`) |
+| Arch and those based on it | runs, tried on CachyOS with Qt 6.12.1 (package `qt6-base`) |
+| Fedora 42 and newer, openSUSE Tumbleweed | not tried; their Qt is new enough (on Fedora the package is `qt6-qtbase-gui`) |
+| Debian 12, Ubuntu 24.04 and those based on them | left out, tried: their Qt 6.4 is too old, also to build the launcher |
+
+The command line programs do not need Qt and run on all of these.
+
+`./install.sh --uninstall` removes what was installed. The script never replaces or removes a file that it did not install itself. The programs
 also run from the unpacked folder, without installing. The checksums show a damaged download; they do not prove who built the file.
 
 ## Use
@@ -156,16 +169,16 @@ root and no network, and can be used alone. It prints JSON and ends with exit co
 
 `stuttometer-launcher` is a window that starts a capture without a terminal: it lists the games installed with Steam, says for each
 one whether an anti-cheat was recognized, starts and stops the capture, and draws the stutters over time, one line for each cause.
-It is optional and uses the Qt of your system, so it is **not** in the release archive. With Qt 6.5 or newer installed (Widgets and
-Test) the normal [build](#build) makes it too:
+The release archive has it ready for systems with Qt 6.8 or newer, see [Install](#install): it is then in the menu as "Stuttometer". With
+Qt 6.5 or newer installed (Widgets and Test) the normal [build](#build) makes it too:
 
 ```bash
 ninja -C build-linux stuttometer-launcher
 ./build-linux/stuttometer-launcher
 ```
 
-To install it, put it in the same folder as `stuttometer` and `stuttometer-vkprobe`; `packaging/linux/stuttometer-launcher.desktop` is
-its menu entry. It needs `pkexec` (polkit) to start a capture. Without it, or without the permission, it shows the command for a terminal.
+To install one that you built, put it in the same folder as `stuttometer` and `stuttometer-vkprobe`; `packaging/linux/stuttometer-launcher.desktop`
+is its menu entry, which finds it in `PATH`. `install.sh` does not replace a launcher that you put there: move it away first. It needs `pkexec` (polkit) to start a capture. Without it, or without the permission, it shows the command for a terminal.
 
 **What it blocks**
 
@@ -259,7 +272,8 @@ ninja -C build-linux
 ```
 
 Release binaries are built with `packaging/linux/build_release.sh` (rootless podman); the result, with an archive and
-checksums, is in `dist/linux-x86_64`. They need glibc 2.35 or newer.
+checksums, is in `dist/linux-x86_64`. They need glibc 2.35 or newer. The launcher is built apart, on Debian 13, and is the only one
+linked to libraries of the system other than glibc: Qt 6.8 and the C++ library of GCC 14, or newer.
 
 Do not ship a build made with the toolchain of a distribution optimized for x86-64-v3 or v4 (such as CachyOS): its start
 files mark the program as requiring that CPU level, and it will not start on older processors. Check with

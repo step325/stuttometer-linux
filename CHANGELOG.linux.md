@@ -4,6 +4,18 @@ One entry for every release of this fork, newest first. The first part of a vers
 [original](https://github.com/xdr0p/stuttometer), the number after `-linux.` counts the releases of the fork.
 `packaging/linux/release.sh` refuses a version without an entry here, and the entry becomes the text of the release.
 
+## 0.16.2-linux.2
+
+The graphical launcher is now in the archive. The capture is the same as in `0.16.2-linux.1`.
+
+- **Launcher**: `install.sh` installs it with an entry in the menu, which also works when `~/.local/bin` is not in `PATH`. It uses the
+  Qt of your system, 6.8 or newer: tried on Debian 13, Ubuntu 26.04 and CachyOS (Arch). Where it does not start, as on Debian 12 and
+  Ubuntu 24.04, whose Qt is too old, the script leaves it out, says why, and installs the rest.
+- **A launcher that you built and copied** to `~/.local/bin` is not replaced: move it away first, then run `install.sh`.
+- **`install.sh`** creates its folders so that only you can change them, and names those that others can change: the launcher refuses
+  to start a capture from there.
+- **`stuttometer-launcher --version`** prints the version.
+
 ## 0.16.2-linux.1
 
 First release for Linux: the command line program of Stuttometer 0.16.2 with a capture backend made with eBPF. Detection
