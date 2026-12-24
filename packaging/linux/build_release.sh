@@ -46,7 +46,7 @@ mkdir "$work/src" "$work/out"
 # A snapshot: the container sees only these files, and later edits do not reach the build.
 cd -- "$repo"
 git ls-files -z --cached --others --exclude-standard -- CMakeLists.txt LICENSE cmake include src bpf tests \
-    docs/linux-port/README.md docs/linux-port/THIRD-PARTY-DATA.md packaging/linux \
+    README.md docs/linux-port/THIRD-PARTY-DATA.md packaging/linux \
     | while IFS= read -r -d '' file; do [[ ! -e "$file" ]] || printf '%s\0' "$file"; done >"$work/files"
 tar --null -T "$work/files" -cf - | tar -xf - -C "$work/src"
 commit="$(git rev-parse HEAD)"

@@ -1,369 +1,243 @@
-# Stuttometer
+# Stuttometer for Linux
 
-Real-time micro-stutter, frame pacing, and audio-glitch diagnosis for Windows games and media apps via Event Tracing for Windows (ETW).
+Finds out why a game stutters. It watches the frames of a running game and the kernel events around them with
+eBPF, keeps the last moments in memory, and when a frame comes late it writes a report with the ranked causes:
+shader compilation, disk, page faults, CPU contention, interrupts, memory pressure, or the GPU by exclusion.
 
-[![Download Latest Release](https://img.shields.io/github/v/release/xdr0p/stuttometer?label=Release&style=for-the-badge&color=2ea44f)](https://github.com/xdr0p/stuttometer/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/xdr0p/stuttometer/ci.yml?branch=main&style=for-the-badge&label=Build)](https://github.com/xdr0p/stuttometer/actions/workflows/ci.yml)
-[![Downloads](https://img.shields.io/github/downloads/xdr0p/stuttometer/total?style=for-the-badge&label=Downloads&color=blue)](https://github.com/xdr0p/stuttometer/releases)
-[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/xdrop)
+This repository is a fork of [Stuttometer](https://github.com/xdr0p/stuttometer) by xdr0p, a Windows tool, and holds
+its Linux version: the command line program with a Linux capture backend. The detection and diagnosis code is the
+same as on Windows. A graphical launcher is being built, see the [roadmap](#roadmap). The README of the Windows
+original is kept in [docs/README.windows.md](docs/README.windows.md).
 
-![Stuttometer Main Dashboard](assets/main_dashboard.png)
+> **Anti-cheat: read this first.** To see frames, the capture normally writes one breakpoint byte into the graphics
+> driver code mapped in the game, and removes it at the end. It injects no library and changes no game data, but an
+> anti-cheat that checks code in memory could notice. How EAC, BattlEye, VAC and others react is **not known**.
+> The program therefore **refuses** games in which it recognizes an anti-cheat, and no option changes that. The recognition is
+> incomplete: "none recognized" does not mean "none present". For those games there is a
+> [mode without probes](#games-with-anti-cheat). The program hides nothing.
+>
+> **Disclaimer.** Stuttometer is provided as is, without warranty of any kind. You are responsible for how you use it, with
+> your own games and accounts. The authors are not liable for bans, suspended accounts, lost data or any other damage.
+> The same text is printed at every start and by `--disclaimer`.
 
-The standard way to diagnose a game stutter is to record a full system trace using WPR (`xperf`) and dig through multi-gigabyte `.etl` files after the fact, which only works if you happened to be recording when the stutter occurred. Stuttometer does the opposite: it traces continuously into a rolling in-memory flight recorder (~23–24 MB core CLI / ~48–50 MB full active GUI), and when it detects a frame spike, cadence judder, compositor glitch, or audio dropout, it freezes that capture window, correlates the surrounding events across kernel, GPU, disk, memory, and audio subsystems, and writes a structured JSON diagnosis.
+## Roadmap
 
-Leave it running in the background; when a stutter happens, the evidence is already captured.
+Kept up to date with every push to this repository.
 
-> **Linux:** this fork adds an eBPF capture backend for the command line program, see [docs/linux-port/README.md](docs/linux-port/README.md).
+Done:
 
-> **Note:** Stuttometer is a diagnostic and troubleshooting tool with built-in session benchmarking. Not a full in-game overlay; an optional non-activating diagnostic OSD toast is available.
+- [x] Detection and diagnosis engine, with its tests, builds and runs on Linux
+- [x] eBPF capture backend: frames (Vulkan, DXVK, VKD3D-Proton, EGL, GLX), scheduler, interrupts, disk, memory, audio
+- [x] Privileges: root only to load the eBPF programs, then the program runs as you without capabilities
+- [x] Test bench with root inside a virtual machine only, sanitizers, fuzzing of every parser
+- [x] Generic x86-64 release build in a rootless container
+- [x] First capture of a real game (Unity on Proton)
+- [x] Protection for games with anti-cheat: recognition, probe refused, no option to override
+- [x] Capture without a probe: frame times from the MangoHud log
 
-> [!IMPORTANT]
-> **Why does Stuttometer ask for Administrator privileges?**
-> Windows requires Administrator access to open a kernel-level ETW session (to observe driver DPC/ISR spikes, disk I/O, thread context switches, and GPU flips).
-> **What Stuttometer does NOT do:** no DLL injection, no reading game memory, no anti-cheat hooks, and **zero background network telemetry**. Everything stays on your PC unless you manually export and share a file.
+Next:
 
----
+- [ ] Graphical launcher (Qt 6): list of games, anti-cheat verdict, disclaimer, start and stop of a capture (in progress)
+- [ ] Capture without a probe tried on a real game
+- [ ] Frame counts compared with MangoHud on a real game
+- [ ] Frame generation, 32-bit games, Steam as Flatpak
+- [ ] Pressure on GPU memory with the NVIDIA driver
+- [ ] Audio dropouts inside the PipeWire graph
+- [ ] Test run on the 6.6 kernel
+- [ ] Release archives published on GitHub
+- [ ] Check that the Windows build is unchanged by the port
 
-## Quick Start
+## Requirements
 
-### Option A: Pre-built Release (No compiling required)
-1. Download the latest `.zip` from [**Releases**](https://github.com/xdr0p/stuttometer/releases/latest).
-2. Extract the folder and run **`stuttometer_gui.exe`** (Windows SmartScreen may warn on unsigned binaries; click *More info → Run anyway* if prompted, or build from source below).
+- x86-64, Linux 6.6 or newer with BTF (`/sys/kernel/btf/vmlinux`). Tested on 6.18 and 7.3.
+- Root at the start only, see [Privileges](#privileges).
+- A game that draws with Vulkan (native, DXVK, VKD3D-Proton), EGL or GLX.
+- `stuttometer-vkprobe` in the same directory as `stuttometer`. It finds the driver functions.
 
-### Option B: Build from Source
+## Use
 
-```powershell
-# 1. Build Release binaries
-cmake -S . -B build
-cmake --build build --config Release
-
-# 2. Run non-destructive environment & ETW provider diagnostics
-.\build\Release\stuttometer.exe --self-check
-
-# 3. Launch the desktop GUI (requests elevation via UAC manifest)
-.\build\Release\stuttometer_gui.exe
-
-# Or start headless CLI capture (requires elevated terminal)
-.\build\Release\stuttometer.exe --output stutto_report.json
+```bash
+sudo ./stuttometer --self-check                       # what works on this system
+sudo ./stuttometer -t Game.exe --output-dir reports   # wait for a game by name, one report per stutter
+sudo ./stuttometer --target-pid 12345                 # a game that is already running
+sudo ./stuttometer -t Game.exe --session-file s.jsonl # one file for the whole session
+sudo ./stuttometer -t Game.exe --output-dir reports --redact --redact-addresses   # reports to share
 ```
 
----
-
-## How It Works
-
-- **Zero-Allocation Flight Recorder:** Events stream into a pre-allocated lock-free ring buffer (262,144 slots × 64 bytes, one seqlock per slot). No heap allocations on the ETW hot path (`FlightRecorder::push`, `FixedInFlightTable`, `FilteredEventRing`, `SessionBenchmark::ingest_frame`). Report correlation and export occur off the hot path and may allocate.
-- **Active ETW Flushing:** A dedicated worker thread flushes the user-mode ETW session (`ControlTraceW` with `EVENT_TRACE_CONTROL_FLUSH`) every 100 ms (internally configurable via `EtwSessionConfig::flush_interval_ms`; not exposed through CLI or GUI) so presentation events reach the flight recorder with minimal delivery latency, while the kernel session batches passively (1 s `FlushTimer`) and is flushed on demand when a trigger fires. Periodic clock resynchronization bounds the age of the last UTC↔QPC snapshot to ≤ 3 seconds + flush interval (default: ~3.1 seconds), ensuring tear-free alignment between wall-clock timestamps and hardware query performance counters.
-- **Dynamic Display Refresh & VBlank Cadence:** Automatically queries the active monitor's physical refresh rate (Hz) and vblank interval (ms) via Win32 display APIs for the target game window, dynamically scaling Present stutter thresholds, DWM compositor glitch evaluations, and hardware SMI stall limits to the hardware cadence (e.g. 4.17 ms at 240 Hz, 6.94 ms at 144 Hz, 16.67 ms at 60 Hz).
-- **Hybrid Trigger Engine:** Tracks a zero-allocation rolling-mean frametime baseline with outlier quarantine and dynamic cadence adaptation to catch relative spikes (`--spike-multiplier`) and detects cadence variance ("judder"), the micro-stutters that never cross a fixed millisecond threshold. Static and dynamic trigger modes are also supported.
-- **Three-Tier Presentation Timing:**
-  - `Microsoft-Windows-DxgKrnl` (`MMIOFlip` / `FlipEvent`): hardware flip completion events (DirectX 12, Vulkan, DirectX 11).
-  - `Microsoft-Windows-DXGI`: CPU-side Present submission latency to isolate API bottlenecks from GPU delivery stalls.
-  - `Microsoft-Windows-Dwm-Core`: desktop compositor `SCHEDULE_GLITCH` (Task 17, Event ID 24) events with strict keyword/Event ID filtering and manifest validation. Rapid successive glitches within 50 ms use peak-retaining deduplication (`DWM_GLITCH_DEDUPLICATED` records go to NDJSON only).
-- **Audio Underrun Detection:** Subscribes to `Microsoft-Windows-Audio/GlitchDetection` (Channel 20, Task 123, keyword `0x0400000000000000`, Level 5) with TDH manifest validation and Event ID filtering (`26-49`), producing zero background event overhead during clean playback. Triggers on hardware/KS render glitches (`36, 37, 38, 44, 48, 49`) and target-process render overreads (`31, 32`); logs remaining GlitchDetection events (including capture/mic and closing marker `41`) to `--dump-events` NDJSON only. Active on `standard` and `full` provider tiers (disabled on `minimal`, or via `--no-audio` / GUI Settings).
-
----
-
-## Root-Cause Correlation
-
-When a trigger fires, Stuttometer saves a window around the stutter (e.g. 250 ms pre-trigger + 30 ms post-trigger) and correlates the events across multiple subsystems:
-
-| Subsystem Signal | What It Detects / Correlates |
-| :--- | :--- |
-| **ISR / DPC Spikes** | Long-running interrupt routines and offending drivers (`amdkmdag.sys`, `nvlddmkm.sys`, `ndis.sys`, `storport.sys`, etc.) |
-| **D3D12 Pipeline State Creation** | Synchronous runtime shader compilation stalls (`D3D12CreatePipelineState`) |
-| **GPU VRAM Paging & Demotion** | VidMm budget overcommit, memory thrashing, and resource demotions |
-| **Synchronous Memory Stalls** | Slow `VirtualAlloc` commits, MDL physical allocations, and aggressive working set trims |
-| **Synchronous Disk I/O** | File reads/writes blocking execution beyond latency thresholds |
-| **Context Switch Preemption** | Thread descheduling and CPU starvation during active frame delivery |
-| **Hardware / SMI Stalls** | Firmware execution pauses (System Management Interrupts) where CPU execution was suspended |
-
-Every trigger report produces a structured JSON output with ranked probable causes, confidence scores (0.0 to 1.0), and a supporting evidence timeline.
-
----
-
-## Memory Footprint & Resource Impact
-
-Stuttometer is engineered for continuous background monitoring during active gameplay. All telemetry structures are pre-allocated at startup so that **zero runtime heap allocations** occur on the ETW hot path, ensuring the diagnostic tool never induces garbage collection pauses, working set paging, or frametime spikes itself during tracing.
-
-### Real-World Working Set (Task Manager)
-
-| Operating Mode | Working Set (RAM) | CPU Overhead | Use Case / Architecture |
-| :--- | ---:| ---:| :--- |
-| **Desktop GUI (`stuttometer_gui.exe`)** | **~48–50 MB** | 0.0% – 0.3% | Full interactive dashboard, stutter inspector, session benchmark, & OSD toast |
-| **CLI Diagnostic (`stuttometer.exe`)** | **~23–24 MB** | < 0.1% | Headless diagnostic flight recorder and in-flight tracking tables (zero GUI overhead) |
-
-*(Note: Prior to starting an active capture session, the standalone GUI idle footprint is ~20 MB).*
-
-### Internal Telemetry Allocation Breakdown
-
-<details>
-<summary>View internal memory allocation breakdown</summary>
-
-| Telemetry Subsystem | Resident Allocation | Implementation Architecture |
-| :--- | ---:| :--- |
-| **Diagnostic Flight Recorder** | 16 MiB | 262,144 slots × 64 bytes (`Slot` cache-line aligned seqlocks; 16,777,216 bytes) |
-| **Session Benchmark Pacing Buffer** | 16 MiB | 262,144 slots × 64 bytes (`FrameSlot` cache-line aligned seqlocks; 16,777,216 bytes) |
-| **In-Flight Tracking Tables** | ~4 MB | 3 pre-allocated lock-free open-addressing hash tables + 9 single-threaded 8-way LRU set-associative caches |
-| **ETW Consumer Buffers & Win32 GUI** | ~8–10 MB | Kernel-mapped consumer pages (capped at 8 MB per session: 128 KB × 64 buffers, not all committed up front), GDI objects, and control state |
-| **Total Baseline Active Working Set** | **~48–50 MB** | Pre-allocated hot-path baseline; active GUI sessions dynamically retain up to 500 `DiagnosticReport` entries and up to 8 raw event windows (capped at 16 MiB total) as triggers accumulate |
-
-Buffer capacity can be adjusted with `--buffer-slots` (65,536 to 1,048,576). Task 68 (`Id=105/106`) is `Profiler`, not `Present`, and was removed (`EventCategory::DXGKRNL_PRESENT` remains reserved for enum stability) to keep ring-buffer retention focused on `DXGI` and correlation events.
-
-</details>
-
----
-
-## Building
-
-### Prerequisites
-- Windows 10 or Windows 11 (x64)
-- Visual Studio 2022 (MSVC C++20) with C++ Desktop workload
-- CMake 3.25+
-
-```powershell
-# Configure CMake
-cmake -S . -B build
-
-# Build Release binaries
-cmake --build build --config Release
-
-# (Optional) Run unit test suite
-ctest --test-dir build -C Release --output-on-failure
-```
-
-The build produces two executables:
-- `build\Release\stuttometer_gui.exe` (Standalone Win32 GUI dashboard)
-- `build\Release\stuttometer.exe` (Command-line diagnostic utility)
-
----
-
-## Desktop GUI (`stuttometer_gui.exe`)
-
-Stuttometer includes a standalone native Win32 GUI built on Common Controls v6 with zero external runtime dependencies.
-
-- **Stutter Inspector:** Live report feed with ranked root-cause diagnoses, confidence percentages, and evidence timelines.
-- **Visual Stutter Card:** Export high-resolution diagnostic cards (PNG) or copy directly to clipboard (`CF_DIB` format) for seamless `Ctrl+V` pasting into Discord, Slack, Reddit, GitHub issues, and community forums.
-
-  ![Stuttometer Visual Stutter Card](assets/dummy_card_game_engine.png)
-
-- **In-Game OSD Toast:** Non-intrusive on-screen notification (`WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT`) displaying stall duration, attribution tag, culprit driver/module, and diagnosis summary when a stutter occurs, without stealing game focus or input. *(Note: In-game notifications may be suppressed by some games running in exclusive fullscreen mode; borderless-windowed mode is recommended for guaranteed visibility).*
-
-  ![Stuttometer In-Game OSD Toast](assets/osd_toast_ingame.png)
-- **Process Picker:** Discovers running graphical games and applications via `EnumWindows`.
-- **Global Hotkey:** `Ctrl+F11` toggles background trace capture on and off on demand during active gameplay.
-- **Stutter Event List & Diagnostic Inspector:** Chronological list of detected stutters with severity, duration, trigger reason, and top hypothesis; the inspector shows full evidence timeline and engine diagnostics.
-- **Export & Privacy:** One-click JSON session bundle export (`Export JSON`) and clipboard copying. When `--redact` (or **Redact** in Settings) is enabled, file paths and Windows usernames are scrubbed and numeric PIDs/TIDs are deterministically remapped (`1, 2, 3...`) for offline replayability, while driver module names (`nvlddmkm.sys`, etc.), game executable names, and kernel addresses are preserved. Unquoted path redaction operates conservatively: it scans without an arbitrary length bound until a delimiter (`\n`, `\r`, `\t`, `"`, `'`, `` ` ``, `,`, `;`, `]`, `}`, `>`, `<`) or end of string; trailing unquoted prose without an intervening delimiter is conservatively over-redacted into `[PATH_REDACTED]`; and exotic pathnames containing unquoted commas or brackets should be enclosed in quotes.
-
-```powershell
-.\build\Release\stuttometer_gui.exe
-```
-
-### Session Benchmark Mode
-
-Click **Session Summary** in the top header to inspect real-time, session-wide frame pacing metrics and cumulative root-cause attribution:
-
-![Stuttometer Session Benchmark Summary](assets/session_summary.png)
-
-- **Continuous Lock-Free Ingestion:** Ingests every delivered frame (DXGI Present and Kernel Flip with canonical warm-up fallback) into a dedicated 262,144-slot seqlock ring buffer with zero runtime allocations.
-- **Pacing Metrics:** Computes mathematically rigorous Average FPS, 1% Low FPS, 0.1% Low FPS, and cumulative Net Stall Time. *(Note: 1% Low requires ≥ 100 valid frames and 0.1% Low requires ≥ 1,000 valid frames; otherwise displayed as N/A).*
-- **Cumulative Root-Cause Attribution:** Ranks cumulative stall time across diagnostic subsystems (DPC/ISR, Shader Compilation, VRAM Paging, Context Switches, etc.) and isolates offending driver modules (`dxgkrnl.sys`, `nvlddmkm.sys`, etc.). *(Note: Session-wide attribution stats require at least one correlated trigger report).*
-- **Pause & Loading Screen Filtering:** Frames $\ge 2\text{s}$ (alt-tabs, level loads) are automatically ignored so benchmarks reflect genuine active gameplay.
-- **Export & Share:** One-click Markdown summary copying and structured JSON export.
-
-### Settings & Configuration
-
-Fine-tune buffer capacity, pre/post capture windows, trigger modes (hybrid/dynamic/static) plus a separate judder detection toggle, audio glitch detection, and per-subsystem anomaly thresholds directly from the UI:
-
-![Stuttometer Settings Dialog](assets/settings_dialog.png)
-
----
-
-## CLI Usage
-
-Live capture requires an elevated terminal (`Run as Administrator`):
-
-```powershell
-# Basic capture with default hybrid triggering:
-.\build\Release\stuttometer.exe --output stutto_report.json
-
-# Target a specific game executable:
-.\build\Release\stuttometer.exe --target-process Game.exe --output-dir reports
-
-# Target a specific Process ID:
-.\build\Release\stuttometer.exe --target-pid 12345 --output-dir reports
-```
-
-### CLI Options
-
-```text
-Capture Window:
-  --window-ms FLOAT               Pre-trigger window duration in ms (default: 250) [50 - 1000]
-  --post-trigger-ms FLOAT         Post-trigger capture duration in ms (default: 30) [0 - 200]
-  --cooldown-ms FLOAT             Minimum cooldown between reports in ms (default: 1000) [100 - 10000]
-  --buffer-slots INT              Ring buffer capacity in slots (default: 262144) [65536 - 1048576]
-
-Detection:
-  -p, --preset TEXT               Detection preset: balanced, competitive, conservative, forensic, custom (default: balanced)
-  --min-report-severity TEXT      Minimum severity to trigger a correlated report: all, warning, danger (preset-dependent, balanced: warning)
-  --osd-min-severity TEXT         Minimum severity for in-game OSD toast: all, warning, danger (default: danger)
-  --judder-min-alternations INT   Minimum alternations to trigger judder episode (preset-dependent, balanced: 5) [1 - 50]
-  --trigger-mode TEXT             Frame trigger mode: hybrid, dynamic, static (default: hybrid)
-  --pacing-profile TEXT           Pacing sensitivity profile: auto, high-refresh, conservative (default: auto)
-  --high-refresh                  Alias for --pacing-profile high-refresh
-  --present-threshold-ms FLOAT    DXGI Present stutter threshold in ms (default: auto-detected vblank, e.g. 16.67 at 60Hz) [2 - 200]
-  --spike-multiplier FLOAT        Relative stutter spike multiplier (default: 2.0) [1.2 - 10]
-  --min-spike-delta-ms FLOAT      Minimum absolute spike delta in ms (default: 4.0) [1 - 50]
-  --judder-detection, --no-judder Enable/disable cadence judder detection (default: enabled)
-  --judder-swing-ratio FLOAT      Judder cadence swing threshold ratio (preset-dependent, balanced: 0.50) [0.1 - 1]
-  --transition-salience, --no-transition-salience
-                                  Suppress loading-screen & state-transition stutters from OSD and benchmark totals (default: disabled)
-  --audio-trigger, --no-audio     Enable/disable audio glitch trigger (default: enabled)
-
-Thresholds:
-  --dpc-threshold-us INT          DPC anomaly threshold in microseconds (default: 1000) [100 - 50000]
-  --isr-threshold-us INT          ISR anomaly threshold in microseconds (default: 500) [50 - 50000]
-  --disk-threshold-ms INT         Disk latency anomaly threshold in ms (default: 20) [1 - 1000]
-  --cswitch-threshold-ms INT      Context switch preemption threshold in ms (default: 5) [1 - 500]
-  --smi-threshold-ms FLOAT        Hardware SMI stall threshold in ms (default: 33.3) [10 - 100]
-  --d3d12-pso-threshold-ms INT    D3D12 PSO compilation threshold in ms (default: 5) [1 - 500]
-  --vram-threshold-mb INT         GPU VRAM demotion anomaly threshold in MB (default: 8) [1 - 1024]
-  --mem-alloc-threshold-mb INT    VirtualAlloc commit stall threshold in MB (default: 16) [1 - 1024]
-  --mem-trim-threshold-mb INT     Working set out-swap trim threshold in MB (default: 4) [1 - 1024]
-  --mem-physical-latency-us INT   Physical memory allocation latency in microseconds (default: 1000) [50 - 50000]
-
-Targeting:
-  --target-pid INT                Target Process ID to monitor (default: 0 = monitor all; mutually exclusive with -t)
-  -t, --target-process TEXT       Target process name substring (e.g. Game.exe; attaches to first matching instance; mutually exclusive with --target-pid)
-
-Output:
-  -o, --output PATH               Output file path for JSON reports (overwritten on each trigger if max-reports != 1; use --output-dir to save all reports)
-  --output-dir PATH               Directory to save trigger reports (per_trigger: paired JSON+CSV capped to 100; session_bundle: JSONL capped to 20)
-  --session-file PATH             Append incremental JSONL session bundle to an explicit file path (header + per-trigger reports + summary)
-  --auto-save-mode TEXT           Auto-save mode when --output-dir is set: per_trigger, session_bundle (default: per_trigger)
-  --max-reports INT               Maximum number of reports before exiting (default: 0 = continuous)
-  --dump-events PATH              Stream real-time ETW events to NDJSON file (or - for stdout; can be combined with --output-dir)
-  --dump-max-mb INT               Maximum size per NDJSON file before rotation in MB (default: 100) [10 - 1024]
-  --dump-max-files INT            Maximum number of rotated NDJSON files to retain (default: 3) [1 - 10]
-  --export-csv PATH               Export frame pacing timeline to CSV (overwritten on each trigger; use --output-dir for per-trigger files)
-
-General:
-  -c, --config PATH               Load settings from a JSON config file (CLI options override file values)
-  --tier TEXT                     Provider tier: minimal, standard, full (default: standard)
-  -r, --redact                    Scrub file paths & usernames and remap numeric PIDs/TIDs in JSON (preserves game/driver names; console/cards also mask process/driver names)
-  --redact-addresses              Zero kernel routine addresses (routine_address and DPC/ISR raw_window payloads) in JSON output
-  -v, --verbose                   Print detailed event stream metrics to console (mutually exclusive with -q)
-  -q, --quiet                     Suppress stdout startup banners and progress notices (errors still print to stderr; mutually exclusive with -v)
-  -V, --version                   Print version information and exit
-  --dump-effective-config         Print the resolved configuration after applying CLI args and --config, then exit
-  --self-check                    Run non-destructive environment diagnostics & ETW provider checks, then exit
-```
-
-### Configuration File (`--config`)
-
-Settings can be loaded from a JSON configuration file using `-c, --config <path>`:
-
-```powershell
-.\build\Release\stuttometer.exe -c settings.json --output-dir reports
-```
-
-- **Precedence:** CLI command-line arguments strictly override values defined in the configuration file, which in turn override default settings (`CLI > file > defaults`).
-- **GUI Schema Compatibility:** Directly loads `settings.json` files generated by the Stuttometer GUI.
-- **Demotion on Divergence:** If a named preset (e.g., `balanced`) is specified in the file but thresholds diverge from preset definitions, the preset is demoted to `custom`.
-
-### Real-Time Event Streaming (NDJSON)
-
-Stuttometer supports real-time event streaming via `--dump-events <path|- >`:
-- **Stdout Streaming (`--dump-events -`):** Emits newline-delimited JSON (NDJSON) to standard output. When active, all non-event diagnostic logging is redirected to `stderr`, and stdout is set to binary mode. Can be combined with `--output-dir <dir>` to capture per-trigger reports to disk while streaming raw events.
-- **Categorized Event Stream:** The stream captures all actionable stall categories (DXGI presents, DxgKrnl MMIOFlip/flip events, audio glitches, DPC/ISR spikes, Disk I/O, context switches, DWM glitches, page faults, CPU throttling, antimalware scans, D3D12 PSO compilation, VRAM paging, and kernel memory allocations). High-frequency non-stall API trace events (such as per-draw D3D12 calls) are filtered to ensure high signal-to-noise ratio and zero consumer ring buffer saturation.
-- **Filtered Trigger Diagnostics (`cat: "TRIGGER_FILTERED"`):** Sub-threshold triggers (below `--min-report-severity` or dropped by vblank floors) are recorded into a dedicated lock-free MPSC ring and streamed as category 20 (`TRIGGER_FILTERED`), enabling empirical tuning and calibration without state-machine report noise.
-- **NDJSON Schema (v3):**
-  ```json
-  {"v":3,"type":"meta","time_domain":"qpc","qpc_freq":10000000,"sync_utc":133000000000000000,"sync_qpc":500000000}
-  {"v":3,"ts_qpc":123456789,"cat":"DXGI","id":43,"op":2,"pid":4568,"tid":8912,"cpu":2,"dur_us":16670,"aux":0,"flags":0,"p":4294967297}
-  {"v":3,"ts_qpc":123456890,"cat":"TRIGGER_FILTERED","id":4,"op":0,"pid":4568,"tid":8912,"cpu":2,"dur_us":350000,"aux":0,"flags":6,"p":0}
-  ```
-  - `type: "meta"` lines emit `qpc_freq`, `sync_utc`, and `sync_qpc` at stream start, on every file rotation, and on periodic (~3 s) clock resyncs so offline replay can normalize mixed time domains.
-  - `p` carries the raw 64-bit `EtwEventRecord::payload` (`payload_u64`) for lossless replay of `dxgi_present`, `cswitch`, `audio`, and kernel fields.
-  - `dur_us` is `0` for instant/start events; for `TRIGGER_FILTERED`, it contains the trigger stall duration (or full cadence judder episode duration) in microseconds.
-  - Disk Init events carry `"aux": 0` rather than leaking kernel virtual addresses (KVA), while completed I/O byte counts remain in `aux` on Stop events.
-  - For `TRIGGER_FILTERED` (cat 20):
-    - `id`: raw `TriggerReason` enum integer (0: NONE, 1: STATIC_THRESHOLD, 2: RELATIVE_SPIKE, 3: STATISTICAL_OUTLIER, 4: CADENCE_JUDDER, 5: AUDIO_BUFFER_UNDERRUN, 6: DWM_COMPOSITOR_GLITCH).
-    - `flags`: raw `TriggerSource` enum integer (0: NONE, 1: DXGI_PRESENT_STUTTER, 2: AUDIO_GLITCH, 3: MANUAL, 4: KERNEL_FRAME_STALL, 5: DWM_GLITCH, 6: FRAME_PACING_JUDDER).
-    - `aux`: encoded integer containing `severity | (filter_kind << 4)`:
-      - Bits 0..3: `MetricSeverity` (0 = NORMAL, 1 = WARNING, 2 = DANGER).
-      - Bits 4..7: `FilterKind` (0 = SEVERITY_GATE, 1 = VBLANK_FLOOR).
-- **Zero Idle CPU & Latency Trade-Off:** The background NDJSON writer drops idle CPU to 0% via escalating backoff (64 pauses, 64 yields, then 2 ms wait on a condition variable); under active event flow, events stream immediately with zero additional latency.
-- **PowerShell / `jq` Piping Example:**
-  ```powershell
-  # Stream events and filter DXGI presents in real time
-  .\build\Release\stuttometer.exe --dump-events - --max-reports 1 | jq 'select(.cat == "DXGI")'
-  ```
-
-### Frame Pacing CSV Export & Auto-Save Retention
-
-- `--export-csv <path>` writes the retained frame pacing timeline in RFC 4180 CRLF format.
-- When `--output-dir <dir>` is specified (default `--auto-save-mode per_trigger`), Stuttometer automatically writes both `stutto_report_<count>_<qpc>.json` (Diagnostic Report JSON Schema v1.6) and `stutto_pacing_<count>_<qpc>.csv` for every trigger, applying an automated 100-file rolling retention cap per prefix. DiagnosticReport (v1.6) and BenchmarkSummary (v1.5) version independently as a matter of policy.
-- When `--auto-save-mode session_bundle` (with `--output-dir <dir>`) or `--session-file <path>` is specified, Stuttometer streams an incremental, crash-safe JSONL session bundle (`stutto_session_YYYYMMDD_HHMMSS_<pid>.jsonl` with a 20-file rolling retention cap in directory mode), flushing each report line immediately and appending a summary line on clean exit. In the GUI, **Export JSON** exports the in-memory session history, `BenchmarkSummary`, `os_build`, `config_snapshot`, and retained raw event windows for the last 8 triggers into a single JSON feedback bundle (`session_schema` v1.1). *(User annotations are supported by the schema/CLI format and are not currently exposed in the GUI Export JSON action.)*
-- When `--output <path>` or `--export-csv <path>` is specified without `--output-dir` (and `--max-reports` is not 1), Stuttometer emits an overwrite notice to `stderr`, warning that the file will be overwritten with the latest report or timeline on each subsequent trigger.
-- **Contributing Traces & Feedback:** See [Help Calibrate Stuttometer](#help-calibrate-stuttometer-send-a-trace) below.
-
----
-
-## Help Calibrate Stuttometer (Send a Trace)
-
-Because games, GPUs, and monitor setups vary widely, real-world feedback bundles are the fastest way to improve detection accuracy:
-
-1. **Capture:** Run `stuttometer_gui.exe` while playing your game.
-2. **Export:** Click **Export JSON** in the app to save your `stutto_session_*.json` bundle (turn on **Redact** in Settings first if you want your Windows username/paths scrubbed before sharing).
-3. **Send it on GitHub:**
-   - Open the [**New Issue page**](https://github.com/xdr0p/stuttometer/issues/new/choose) (or go to the **Issues** tab at the top of the repo → **New issue**).
-   - Pick **False Positive (Menu / Loading)**, **Missed Stutter**, or **ETW Error / Crash**.
-   - **Drag and drop** your `stutto_session_*.json` file into the comment box and mention which stutter(s) were wrong (e.g., *"Stutter #2 and #3 were opening the map"*). *(If attaching a `--dump-events` `.ndjson` log, zip it or rename `.ndjson` to `.txt` so GitHub accepts the upload.)*
-
-### Exit Codes
-
-| Code | Meaning |
+Stop with Ctrl+C. Start it **before** the game when you can: the probes are then in place from the first frame.
+
+- The game must be named, with `-t` or `--target-pid`. Watching every program at once, as on Windows, would put probes into
+  games that were not checked for an anti-cheat.
+- From a root shell add `--run-as USER`. The program never captures as root.
+- `--refresh-hz` sets the refresh rate of the display the game is on. Without it the fastest active display is
+  assumed, and the choice is printed at the start.
+- `--tier` is `full` by default. `standard` leaves out context switches, `minimal` records frames only.
+- Reports are readable only by you: files are created with mode 600 and directories with 700. They hold process
+  names, and with `--redact` neither they nor the messages on the terminal hold paths, user names or real process ids.
+- **`--dump-events` is never redacted**, with `--redact` too: it is the raw event stream, with real process and thread ids. The
+  program warns when you use both.
+- `--help` lists everything. Options that mean nothing on Linux are marked "No effect".
+
+Reports have the same schema as on Windows, so existing tools can read them. Names such as `dpc_isr_spike`,
+`DXGI_PRESENT_STUTTER` or `d3d12_shader_pso_compilation_stall` are identifiers and stay; the readable texts use Linux
+terms. `environment.capture_platform` is `linux`.
+
+| Exit code | Meaning |
 |---|---|
-| `0` | Success (normal exit, `--help`, `--version`, `--dump-effective-config`, passing `--self-check`) |
-| `1` | Runtime failure (ETW session start failed, privilege error, I/O error) |
-| `2` | CLI usage error (parse failure, bad argument, range violation, `--output -`) |
-| `3` | `--self-check` critical failure |
+| 0 | ended normally |
+| 1 | could not start, or an error while running |
+| 2 | mistake in the options |
+| 3 | `--self-check` found a problem |
+| 4 | an anti-cheat was recognized: no probe was placed, or all were removed |
+| 5 | the game could not be checked for an anti-cheat, which counts as 4 |
 
----
+## Games with anti-cheat
 
-## Design Notes
+`--frame-source mangohud` takes the frame times from the log of [MangoHud](https://github.com/flightlessmango/MangoHud)
+and never touches the game: no probe, no write, no helper program. The causes still come from the kernel. Tested with MangoHud 0.8.4.
 
-- **Zero Allocation on the ETW Hot Path:** A diagnostic utility that dynamically allocates memory mid-trace risks triggering its own page faults, DPCs, and thread preemptions, distorting the very latency it is trying to observe. All ring slots and in-flight hash tables are pre-allocated at startup.
-- **DXGI Authoritative Pacing:** When a target process presents via user-mode DXGI (the standard path for DirectX titles), kernel-level `KERNEL_FRAME_STALL` triggers are suppressed for 1000 ms after each DXGI present. This prevents kernel-level `DxgKrnl` `MMIOFlip` events from generating false-positive stalls across disparate driver completion threads. Kernel stall detection remains active for Vulkan/OpenGL titles and automatically resumes for DXGI targets after 1 s of DXGI silence.
-- **Fixed-Size Dashboard Layout (1020×660 @ 96 DPI, DPI-Scaled):** The GUI dashboard is hand-tuned to present dense telemetry data without horizontal/vertical scrollbars or awkward control clipping. `ptMaxTrackSize` equals `ptMinTrackSize` to guarantee a clean layout.
-- **UAC Manifest on the GUI:** Real-time kernel ETW sessions require `SeSystemProfilePrivilege`. Elevating once via application manifest on launch avoids mid-session failures and secondary restart prompts.
+1. Once: `mkdir -p ~/stuttometer-logs`. MangoHud does not create the folder.
+2. In Steam, Properties, Launch Options of the game:
 
----
+   ```
+   MANGOHUD_CONFIG=autostart_log=1,output_folder=~/stuttometer-logs mangohud %command%
+   ```
+3. Start stuttometer, then the game:
 
-## Limitations & Best Practices
+   ```bash
+   sudo ./stuttometer -t Game.exe --frame-source mangohud --output-dir reports
+   ```
 
-- **Engine State Transitions (Menus & Focus Changes):** When games open UI overlays (e.g. pressing ESC), transition between scenes, or regain window focus, game engines often perform synchronous state teardown, frame-buffer capture, or asset garbage collection. These transient frame delays are real display stalls, but are inherent engine transition behaviors rather than gameplay performance defects. Enabling **Transition Salience** (`--transition-salience` or Settings → *Suppress Loading / Transition Stutters*) suppresses `LOADING_SCREEN` and `STATE_TRANSITION` reports from OSD toasts and benchmark totals while retaining them in the history list. Note: transition context classification currently covers `DXGI_PRESENT_STUTTER` and `KERNEL_FRAME_STALL` (`RELATIVE_SPIKE` / `STATIC_THRESHOLD`) triggers only; `FRAME_PACING_JUDDER`, `DWM_GLITCH`, and `AUDIO_GLITCH` triggers are not suppressed by transition salience (extending eligibility is post-1.0 scope).
-- **Platform & Privileges:** Windows 10/11 x64 only. Live tracing strictly requires administrator privileges.
-- **In-Game OSD Presentation:** In-game notifications may be suppressed by some games running in exclusive fullscreen mode; borderless-windowed mode ensures visibility.
-- **Heuristic Confidence:** Root-cause rankings are probabilistic correlation heuristics designed as high-signal starting points for investigation.
-- **Scope:** Stuttometer identifies root causes and isolates culpable subsystems; it does not alter driver behavior, inject into game processes, or modify system scheduler priorities.
+MangoHud is itself a library that is loaded into the game. It is in common use, but **not even for MangoHud is there a
+guarantee**: whether a game accepts it is the decision of its anti-cheat.
 
----
+- **Shader compilation is not seen** in this mode. A report that blames the GPU by exclusion says so, and lists `user_d3d12` as
+  inactive. `environment.frame_source` is `mangohud_log`.
+- The log does not name the thread that draws. A busy CPU is blamed on any thread of the game, with less confidence.
+- The first 2 to 3 seconds of frames are missing: MangoHud starts its log after one second, and the clock is then calibrated.
+- `autostart_log=1` is needed. Do not add `no_display`, with which MangoHud never starts the log, nor `log_interval`, with
+  which it does not write every frame. The settings above replace those of your `MangoHud.conf`.
+- The log grows by about 0.1 KB per frame, 20 MB per hour at 60 FPS, and stuttometer does not delete it.
 
-## Code Signing Policy
+**What the check looks at**: names of files in the folder of the game, files loaded in its process, and a list of about 670 Steam
+games. The list is the only way to see VAC. It is repeated every 0.25 s while the probes are in place. The check needs no
+root and no network, and can be used alone. It prints JSON and ends with exit code 0, 4 or 5:
 
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+```bash
+./stuttometer --check-game ~/.local/share/Steam/steamapps/common/Game
+./stuttometer --check-pid 12345
+```
 
-- **Committers and reviewers:** [xdr0p](https://github.com/xdr0p)
-- **Approvers:** [xdr0p](https://github.com/xdr0p)
+## Privileges
 
-### Privacy Policy
+Loading eBPF programs needs root. Everything else runs as you, without any capability:
 
-Stuttometer does not transfer any information to other networked systems unless specifically requested by the user. All tracing and diagnostics stay local on your PC unless you manually export and share a report file.
+1. Refuse to run setuid, setgid or with file capabilities. Close inherited files, clear the environment.
+2. Find who called: `SUDO_UID`, `PKEXEC_UID` or `--run-as`. Without a valid user, stop.
+3. Load the eBPF programs stored inside the binary. No path, option or file of yours has been opened yet.
+4. Become that user: bounding set, groups, gid, uid, all capability sets, `no_new_privs`, not dumpable. Then check
+   `/proc/self/status` and that root cannot be regained. Any doubt ends the program.
+5. Only now read the other options, the config file, the game's files, and create reports.
 
----
+With `--frame-source mangohud` the frame programs are loaded but never attached.
 
-## License
+The eBPF programs only observe. A test fails if one starts to use a helper that writes to a process, changes a return
+value or sends a signal. Processes of other users are refused, by the program and again inside the kernel for frame
+probes, memory events and process events. No network access, no telemetry.
 
-This project is licensed under the **GNU General Public License v3.0** (GPLv3). See the [LICENSE](LICENSE) file for the full text.
+Never install the binary setuid or with `setcap`: every local user could then observe the others.
 
+## Compared with Windows
+
+| Cause or signal | Linux source | State |
+|---|---|---|
+| Frame times | uprobes on the driver's present, EGL, GLX; or the MangoHud log | covered |
+| Shader compilation | driver's Vulkan pipeline creation, which DXVK and VKD3D-Proton use | replaces D3D12 PSO; absent with the MangoHud log |
+| Interrupts (DPC, ISR) | softirq and hardware interrupt handlers | replaces DPC, covers ISR |
+| Disk | block layer, plus the time a game thread waits for storage | covered |
+| CPU contention | scheduler switches and wakeups | covered |
+| Page faults | major faults of the game | covered |
+| Memory allocation | first use of new memory | replaces VirtualAlloc |
+| Working set trim | game memory moved to swap | replaces trim events |
+| Physical memory | direct reclaim and compaction | replaces MDL events |
+| Audio dropouts | ALSA underruns | partial: not those inside the PipeWire graph |
+| Thermal throttling | Intel throttle counters | partial: absent on AMD CPUs |
+| GPU memory eviction | none | absent |
+| Kernel flips, compositor glitches | none | absent |
+| Antivirus scans | none | absent |
+| Graphical interface, on-screen display, benchmark window | none | absent |
+
+A signal that is absent is listed as inactive in every report, and is never named as a cause.
+
+## Known limits
+
+- **Anti-cheats** are recognized by known names. A new, renamed or server-side one is not. A game that loads its anti-cheat
+  while it runs has a probe until the next check, at most 0.25 s later plus the time to remove it.
+- **32-bit games that are already running** are not seen. Start stuttometer first, then the game.
+- **Frame generation**: frames made inside the driver may not pass through the probed function. Not tested.
+- **Flatpak** games may bring their own driver: start stuttometer first. Not tested.
+- **Driver updated while the game runs**: the old driver code gets no probe and a message asks to restart the game.
+- **GPU memory** eviction is not observed. On NVIDIA the driver offers no event for it.
+- **Two displays**: the display of the game is not detected. Use `--refresh-hz` when they differ.
+- **Encrypted disks and delayed writes**: requests may be charged to a kernel thread, not to the game.
+- **Inside a virtual machine** the host can suspend an interrupt half way, which then looks milliseconds long and may
+  be ranked first. In a VM on a loaded PC, 207 of 220 softirqs of 1 ms or more were short once the stolen time was taken out.
+- **A slow read can be named twice.** A major page fault is a wait for the disk. When its disk request alone is slow
+  enough, `disk_io_stall` may be ranked before `page_fault_stall`, with nearly the same confidence. Read them as one cause when
+  both are listed.
+- After a report the engine is silent for about 1.4 s, as on Windows. Stutters closer than that share one report.
+- Live tests use a fake game and a fake driver in a VM. Real games are still to be measured, see `DESIGN.md`.
+
+Cost, measured in a VM on a busy PC: about 7 us per frame, that is 0.04% of one core at 60 FPS.
+
+## Build
+
+Needs CMake 3.25 or newer, Ninja, a C++20 compiler, clang and `llvm-strip`, `bpftool`, libbpf 1.3 or newer, and libdrm
+for the refresh rate. The kernel you build on must have BTF.
+
+```bash
+cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+ninja -C build-linux
+```
+
+Release binaries are built with `packaging/linux/build_release.sh` (rootless podman); the result, with an archive and
+checksums, is in `dist/linux-x86_64`. They need glibc 2.35 or newer.
+
+Do not ship a build made with the toolchain of a distribution optimized for x86-64-v3 or v4 (such as CachyOS): its start
+files mark the program as requiring that CPU level, and it will not start on older processors. Check with
+`readelf -n stuttometer | grep "ISA needed"`.
+
+Who redistributes the binaries must offer the corresponding source, including that of the statically linked libraries.
+`BUILD-INFO.txt` in the archive gives their versions and origin.
+
+## Tests
+
+```bash
+ctest --test-dir build-linux -LE vm   # no root needed
+ctest --test-dir build-linux -L vm    # live, in a virtual machine: needs qemu and access to /dev/kvm
+```
+
+A live test that ctest lists as **Skipped** proves nothing: the host took more than 10% of the VM's CPU time and the run must
+be repeated on a quieter PC. It is neither a pass nor a failure. The output says `INVALID: host overloaded`.
+
+The live tests boot the running kernel in a small VM, start a fake game with injected stalls and compare the reports with
+what the game measured itself. Nothing is loaded into the kernel of the host.
+
+| Case | Checks |
+|---|---|
+| `self_check` | start sequence, refusals, what is left of root |
+| `frames` | every frame, through each way a game can reach the driver |
+| `causes` | injected stall against reported cause |
+| `audio`, `compaction` | the two signals that need special conditions |
+| `exports` | all output formats, rotation, `--redact` |
+| `isolation` | other users: not observed, and unable to cause losses |
+| `lifecycle` | signals, a game that dies or restarts, a replaced driver |
+| `anticheat` | a game with an anti-cheat: not one byte of its graphics code changes; one that is loaded later: probes removed |
+| `no_probe` | frames from a MangoHud log, causes from the kernel, code of the game unchanged |
+| `faults` | missing kernel function, full ring buffer, full disk |
+| `soak` | memory and descriptors; `CAPTURE_REPEAT=10 VM_LIMIT=800 tests/linux/vm/capture/run_capture_test.sh build-linux soak` runs 10 minutes |
+
+`run_capture_test.sh build-linux cost` prints a cost table and judges nothing.
+
+More: [DESIGN.md](docs/linux-port/DESIGN.md) for how it works and why, [upstream-notes.md](docs/linux-port/upstream-notes.md) for findings about the shared code,
+[THIRD-PARTY-DATA.md](docs/linux-port/THIRD-PARTY-DATA.md) for the origin and licences of the anti-cheat lists.

@@ -67,7 +67,7 @@ compile
 mkdir -p "$stage"
 install -m 755 "$build/stuttometer" "$build/stuttometer-vkprobe" "$stage/"
 install -m 644 "$src/LICENSE" "$stage/LICENSE"
-[[ -f "$src/docs/linux-port/README.md" ]] && install -m 644 "$src/docs/linux-port/README.md" "$stage/README.md"
+[[ -f "$src/README.md" ]] && install -m 644 "$src/README.md" "$stage/README.md"
 copy_licenses "$stage/licenses"
 write_build_info "$stage/BUILD-INFO.txt"
 
