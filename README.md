@@ -37,6 +37,9 @@ Done:
 - [x] The `main` branch of this fork is the Linux version; work in progress is on `linux-port`
 - [x] Graphical launcher (Qt 6): list of games, anti-cheat verdict, disclaimer, start and stop of a capture, tried end
   to end in the virtual machine with the real capture program
+- [x] Build and tests run automatically on GitHub with every push and pull request: release build, sanitizers, live tests in a
+  virtual machine
+- [x] Version numbers of this fork (`0.16.2-linux.N`), one command to make a release, an installer for the home folder
 
 Next:
 
@@ -47,8 +50,8 @@ Next:
 - [ ] Pressure on GPU memory with the NVIDIA driver
 - [ ] Audio dropouts inside the PipeWire graph
 - [ ] Test run on the 6.6 kernel
-- [ ] Release archives published on GitHub, with version numbers of this fork (`0.16.2-linux.N`)
-- [ ] Build and tests run automatically on Linux with every push
+- [ ] First release published on GitHub
+- [ ] Launcher as a ready-made program in the release archive (today it is built from the sources)
 - [ ] Ask the author of the original whether the port can become part of it
 - [ ] Check that the Windows build is unchanged by the port
 

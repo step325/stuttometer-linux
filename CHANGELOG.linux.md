@@ -21,7 +21,6 @@ and diagnosis are the same code as on Windows.
 - **Windows games** are found by the name of their `.exe`, also when they rename their main thread.
 - **Reports** have the schema of the Windows version. `--redact` hides Linux paths, user names and process ids.
 - **Archive** for any x86-64 processor with glibc 2.35 or newer. `install.sh` installs it in `~/.local` without root.
-
 - **Launcher**: a window that lists the Steam games, shows the anti-cheat verdict and starts a capture. It uses the Qt of your
   system, so it is built from the sources and is not in this archive.
 
