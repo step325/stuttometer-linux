@@ -50,6 +50,7 @@ private:
     CapturePage* capture_page_;
     QString disclaimer_text_;
     CheckTarget captured_;
+    QStringList arguments_;  // of the last capture
     bool is_accepted_{false};
     bool is_closing_{false};
 };

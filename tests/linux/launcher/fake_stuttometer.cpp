@@ -25,15 +25,19 @@ int answer_check(const std::string& folder) {
     std::string wanted;
     file >> wanted;
     if (wanted == "hang") pause();
+    if (wanted == "slow") {  // no anti-cheat, but late
+        usleep(100'000);
+        wanted = "none";
+    }
     if (wanted == "garbage") {
         std::puts("{ \"schema\": 1, \"probe_allowed\": tr");
         return 0;
     }
     const bool has_anticheat = wanted == "anti_cheat";
     const bool is_clean = wanted == "none";
-    std::printf(R"({"schema":1,"verdict":"%s","probe_allowed":%s,"findings":[%s],"message":"%s"})",
+    std::printf(R"({"schema":1,"verdict":"%s","probe_allowed":%s,"findings":[%s],"game_dir":"%s","message":"%s"})",
                 has_anticheat ? "anti_cheat" : is_clean ? "none_recognized" : "undetermined", is_clean ? "true" : "false",
-                has_anticheat ? R"({"name":"BattlEye","kind":"file","evidence":"BattlEye/BEService.exe"})" : "",
+                has_anticheat ? R"({"name":"BattlEye","kind":"file","evidence":"BattlEye/BEService.exe"})" : "", folder.c_str(),
                 has_anticheat ? "Anti-cheat found: BattlEye (in the game folder: BattlEye/BEService.exe)."
                 : is_clean    ? "No known anti-cheat was recognized. The list is incomplete: this does not mean that the game has none."
                               : "It could not be checked for an anti-cheat: its folder cannot be read.");

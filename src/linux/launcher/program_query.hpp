@@ -17,7 +17,7 @@ public:
     explicit ProgramQuery(QObject* parent = nullptr);
     ~ProgramQuery() override;
 
-    // One at a time. The answer always comes later, never from inside this call.
+    // One at a time: ignored until the last answer has been given. The answer always comes later, never from inside this call.
     void start(const QString& program, const QStringList& arguments, int timeout_ms);
 
 signals:
@@ -28,7 +28,8 @@ private:
     void read_output();
     void finish(int exit_code);
 
-    QProcess process_;
+    // A new one for each query: nothing that an old process still says can belong to the next question.
+    QProcess* process_{nullptr};
     QTimer timeout_;
     QByteArray output_;
     bool active_{false};

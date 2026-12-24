@@ -38,18 +38,22 @@ private slots:
         QTemporaryDir dir;
         write_file(dir.path() + "/banned/BattlEye/BEService.exe", "x");
         write_file(dir.path() + "/clean/game.exe", "x");
+        const QString part = QFileInfo(dir.path()).canonicalFilePath() + "/steamapps/common/One \u00e8/bin";
+        write_file(part + "/game.exe", "x");
         GameChecker checker(STT_REAL_STUTTOMETER);
         QList<GameVerdict> verdicts;
         connect(&checker, &GameChecker::answered, this, [&](const GameVerdict& verdict) { verdicts += verdict; });
         checker.check({dir.path() + "/banned", 0});
         checker.check({dir.path() + "/clean", 0});
         checker.check({dir.path() + "/missing", 0});
-        QTRY_COMPARE_WITH_TIMEOUT(verdicts.size(), 3, 30'000);
+        checker.check({part, 0});  // the answer names the root of the game
+        QTRY_COMPARE_WITH_TIMEOUT(verdicts.size(), 4, 30'000);
         QCOMPARE(int(verdicts[0].state()), int(VerdictState::ANTI_CHEAT));
         QVERIFY(verdicts[0].findings().startsWith("BattlEye (") && verdicts[0].message().contains("BattlEye"));
         QCOMPARE(int(verdicts[1].state()), int(VerdictState::NONE_RECOGNIZED));
         QVERIFY(verdicts[1].allows_probe() && !verdicts[1].message().isEmpty());
         QCOMPARE(int(verdicts[2].state()), int(VerdictState::UNDETERMINED));
+        QVERIFY(verdicts[3].allows_probe());
         QVERIFY(run(STT_REAL_STUTTOMETER, {"--disclaimer"}).output.contains("without warranty"));
     }
 

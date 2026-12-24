@@ -23,8 +23,8 @@ inline constexpr char DISCLAIMER_DETAIL[] = "This is about games with an anti-ch
 inline constexpr char DISCLAIMER_LOADING[] = "Reading the disclaimer...";
 inline constexpr char CANNOT_START[] = "Stuttometer cannot start a capture";
 inline constexpr char PROGRAM_MISSING[] =
-    "The stuttometer program is not in the folder of this launcher, or other users can change the program or the folder. "
-    "It starts as root, so this is not accepted. Put both programs in a folder that only you can change.";
+    "The stuttometer program is not in the folder of this launcher, or other users can change it, its folder or a folder above. "
+    "It starts as root, so this is not accepted. Put both programs where only you can change them.";
 inline constexpr char DISCLAIMER_MISSING[] =
     "The disclaimer could not be read from the stuttometer program in the folder of this launcher. "
     "Install or build Stuttometer again, then reopen this window.";

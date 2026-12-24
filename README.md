@@ -155,8 +155,9 @@ its menu entry. It needs `pkexec` (polkit) to start a capture. Without it, or wi
   with a probe can be built. No option, variable or file changes that. The answer is that of `--check-game` and `--check-pid`:
   the launcher recognizes nothing itself, and the capture program checks again on its own.
 - It does not run as root, never sees your password, uses no shell and no network.
-- It starts only the `stuttometer` beside it, never one from `PATH`, since that program starts as root. File and folder must belong to you or to
-  root and must not be writable by the group or by others. If your umask is 002: `chmod go-w build-linux build-linux/stuttometer`.
+- It starts only the `stuttometer` beside it, never one from `PATH`, since that program starts as root. The file, its folder and
+  every folder above must belong to you or to root and must not be writable by the group or by others; above its own folder one with the
+  sticky bit, like `/tmp`, is accepted. This is checked again before each start. If your umask is 002: `chmod go-w` each of them.
 
 **What it does not guarantee**
 

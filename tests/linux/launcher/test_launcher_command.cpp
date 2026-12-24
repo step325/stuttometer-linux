@@ -11,9 +11,10 @@ namespace {
 
 const CheckTarget GAME{QStringLiteral("/games/one"), 0};
 
-QByteArray answer(const char* verdict, const char* allowed, const char* schema = "1") {
+QByteArray answer(const char* verdict, const char* allowed, const char* schema = "1", const QByteArray& folder = "\"/games/one\"") {
     return QByteArray("{\"schema\":") + schema + ",\"verdict\":\"" + verdict + "\",\"probe_allowed\":" + allowed +
-           ",\"findings\":[{\"name\":\"BattlEye\",\"kind\":\"file\",\"evidence\":\"BE\\n/x\"}],\"message\":\"text\"}";
+           ",\"findings\":[{\"name\":\"BattlEye\",\"kind\":\"file\",\"evidence\":\"BE\\n/x\"}],\"game_dir\":" + folder +
+           ",\"message\":\"text\"}";
 }
 
 CaptureRequest allowed_request() {
@@ -50,6 +51,12 @@ private slots:
         QTest::newRow("allowed as number") << 0 << answer("none_recognized", "1") << unclear;
         QTest::newRow("unknown verdict") << 0 << answer("fine", "true") << unclear;
         QTest::newRow("newer schema") << 0 << answer("none_recognized", "true", "2") << unclear;
+        QTest::newRow("another game") << 0 << answer("none_recognized", "true", "1", "\"/games/two\"") << unclear;
+        QTest::newRow("a shorter name") << 0 << answer("none_recognized", "true", "1", "\"/games/o\"") << unclear;
+        QTest::newRow("a part of the game") << 0 << answer("none_recognized", "true", "1", "\"/games/one/bin\"") << unclear;
+        QTest::newRow("the folder around it") << 0 << answer("none_recognized", "true", "1", "\"/games\"") << unclear;
+        QTest::newRow("no folder") << 0 << answer("none_recognized", "true", "1", "null") << unclear;
+        QTest::newRow("another game with anti-cheat") << 4 << answer("anti_cheat", "false", "1", "\"/games/two\"") << found;
         QTest::newRow("empty") << 0 << QByteArray() << unclear;
         QTest::newRow("cut off") << 0 << answer("none_recognized", "true").chopped(3) << unclear;
         QTest::newRow("a list") << 0 << QByteArray("[true]") << unclear;
@@ -65,6 +72,20 @@ private slots:
         QCOMPARE(int(verdict.state()), state);
         QCOMPARE(verdict.allows_probe(), state == int(VerdictState::NONE_RECOGNIZED));
         QVERIFY(verdict.target() == GAME);
+    }
+
+    // The program goes up to the root of a Steam game, and no further.
+    void knows_the_root_of_a_steam_game() {
+        const CheckTarget part{QStringLiteral("/s/steamapps/common/One/bin"), 0};
+        const auto allows = [&](const QByteArray& folder) {
+            return GameVerdict::from_answer(part, 0, answer("none_recognized", "true", "1", folder)).allows_probe();
+        };
+        QVERIFY(allows("\"/s/steamapps/common/One\""));
+        for (const char* folder : {"\"/s/steamapps/common/One/bin\"", "\"/s/steamapps/common\"", "\"/s/steamapps/common/Two\"", "\"/s/steamapps/common/On\"", "\"/\"", "7"}) {
+            QVERIFY2(!allows(folder), folder);
+        }
+        const CheckTarget running{QString(), 77};  // a running game has no folder to compare
+        QVERIFY(GameVerdict::from_answer(running, 0, answer("none_recognized", "true", "1", "null")).allows_probe());
     }
 
     void keeps_message_and_findings() {
@@ -135,26 +156,6 @@ private slots:
             request = allowed_request();
             request.report_folder = folder;
             QCOMPARE(int(build_capture_command(request).refusal), int(CommandRefusal::BAD_REPORT_FOLDER));
-        }
-    }
-
-    // Hostile names stay one argument each, and the line for the terminal is read back as the same words.
-    void hostile_names_stay_one_argument() {
-        CaptureRequest request = allowed_request();
-        request.report_folder = "/home/me/it's; $(id) \"x\"";
-        for (const QString& name : {QString("--run-as=x"), QString("$(id) `id` ;id| \"'\\ *~"), QString("a --frame-source probe")}) {
-            request.process_name = name;
-            const QStringList arguments = build_capture_command(request).arguments;
-            QCOMPARE(arguments.size(), 3);
-            QCOMPARE(arguments.front(), "--target-process=" + name);
-
-            QProcess shell;
-            const QString line = as_terminal_line("/a b/stuttometer", arguments);
-            QVERIFY2(line.startsWith("sudo '/a b/stuttometer' "), qPrintable(line));
-            // In this shell the first word is a function that prints the others: nothing is run.
-            shell.start("/bin/sh", {"-c", "sudo() { printf '%s\\n' \"$@\"; }; " + line});
-            QVERIFY(shell.waitForFinished());
-            QCOMPARE(QString::fromUtf8(shell.readAllStandardOutput()), "/a b/stuttometer\n" + arguments.join('\n') + "\n");
         }
     }
 };

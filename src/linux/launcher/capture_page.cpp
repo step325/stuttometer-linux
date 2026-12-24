@@ -66,10 +66,9 @@ QWidget* CapturePage::make_foot() {
     return foot;
 }
 
-void CapturePage::begin(const QString& description, const QString& terminal_line) {
+void CapturePage::begin(const QString& description) {
     description_ = description;
-    line_->setText(terminal_line);
-    line_->setCursorPosition(0);
+    line_->clear();
     stutters_->begin();
     output_->clear();
     shows_messages_->setChecked(false);
@@ -94,10 +93,13 @@ void CapturePage::show_slow_stop() {
     force_->show();
 }
 
-void CapturePage::show_end(CaptureEnd end) {
+void CapturePage::show_end(CaptureEnd end, const QString& terminal_line) {
     const CaptureText text = text_of(end);
-    band_->show_sign(sign_of(end), say(text.title), say(text.detail), description_);
-    line_block_->setVisible(can_use_terminal(end));
+    const bool must_not_start = can_use_terminal(end) && terminal_line.isEmpty();
+    band_->show_sign(sign_of(end), say(text.title), say(must_not_start ? text::REFUSED_PROGRAM : text.detail), description_);
+    line_->setText(terminal_line);
+    line_->setCursorPosition(0);
+    line_block_->setVisible(!terminal_line.isEmpty());
     stutters_->set_running(false);
     stutters_->setVisible(stutters_->total() > 0 || end == CaptureEnd::NORMAL);
     if (end != CaptureEnd::NORMAL) shows_messages_->setChecked(true);

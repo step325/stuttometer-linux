@@ -42,7 +42,7 @@ struct CaptureCommand {
 
 CaptureCommand build_capture_command(const CaptureRequest& request);
 
-// The same command for a terminal, every word quoted for a POSIX shell. Text only: the launcher never runs it.
+// The same command for a terminal, every word quoted for POSIX shells and for fish. Text only: the launcher never runs it.
 QString as_terminal_line(const QString& program, const QStringList& arguments);
 
 } // namespace stuttometer::launcher

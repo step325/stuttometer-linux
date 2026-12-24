@@ -7,6 +7,8 @@
 #include "linux/launcher/programs.hpp"
 #include "linux/launcher/strings.hpp"
 
+#include <sys/stat.h>
+
 using namespace stuttometer::launcher;
 
 class LauncherGuardsTest : public QObject {
@@ -51,6 +53,32 @@ private slots:
         QCOMPARE(find_capture_program(dir.path() + "/app/launcher"), QString());
         QVERIFY(QFile::remove(expected) && QDir().mkpath(expected));  // a folder with that name
         QCOMPARE(find_capture_program(dir.path() + "/app/launcher"), QString());
+    }
+
+    // Whoever can write to a folder above can put another one in the place of the program's.
+    void every_folder_above_the_program_counts() {
+        QTemporaryDir dir;  // in /tmp, which all can write to: its sticky bit protects this folder
+        const QString top = QFileInfo(dir.path()).canonicalFilePath(), middle = top + "/opt/tools", launcher = middle + "/app/launcher";
+        QVERIFY(QDir().mkpath(middle + "/app"));
+        for (const QString& name : {launcher, middle + "/app/stuttometer"}) {
+            QFile file(name);
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        }
+        const QString program = middle + "/app/stuttometer";
+        QCOMPARE(find_capture_program(launcher), program);
+        for (const QString& folder : {top, top + "/opt", middle}) {
+            for (const mode_t mode : {0777, 0775}) {
+                QCOMPARE(::chmod(folder.toUtf8().constData(), mode), 0);
+                QVERIFY2(find_capture_program(launcher).isEmpty() && !is_safe_for_root(program), qPrintable(folder));
+            }
+            QCOMPARE(::chmod(folder.toUtf8().constData(), 01777), 0);  // the child is the user's: nobody else can move it
+            QCOMPARE(find_capture_program(launcher), program);
+            QCOMPARE(::chmod(folder.toUtf8().constData(), 0755), 0);
+        }
+        // Directly beside the program not even then: another user could add the helper that it starts.
+        QCOMPARE(::chmod((middle + "/app").toUtf8().constData(), 01777), 0);
+        QVERIFY(find_capture_program(launcher).isEmpty());
+        QVERIFY(!is_safe_for_root("stuttometer") && !is_safe_for_root(QString()) && !is_safe_for_root(middle + "/none"));
     }
 
     void trusts_only_files_of_root_and_of_the_user() {

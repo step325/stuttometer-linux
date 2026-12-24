@@ -52,6 +52,32 @@ private slots:
         QCOMPARE(*code, -1);
     }
 
+    // The first program ends well at the moment in which the query gives it up. What it says about its own game must
+    // not arrive as the answer about the next one.
+    void an_old_answer_never_reaches_the_next_query() {
+        QTemporaryDir dir;
+        const QString slow = add_game(dir.path(), "1", "Slow", "slow"), banned = add_game(dir.path(), "2", "Banned", "anti_cheat");
+        int given_up = 0;
+        for (int round = 0; round < 5; ++round) {
+            ProgramQuery query;
+            QList<std::pair<int, QByteArray>> answers;
+            connect(&query, &ProgramQuery::finished, this, [&](int exit_code, const QByteArray& output) {
+                answers.append({exit_code, output});
+                if (answers.size() == 1) query.start(STT_FAKE_STUTTOMETER, {"--check-game", banned}, 5000);
+            });
+            query.start(STT_FAKE_STUTTOMETER, {"--check-game", slow}, 50);
+            QThread::msleep(300);  // both its end and the time limit wait for the event loop
+            QTRY_COMPARE(answers.size(), 2);
+            given_up += answers[0].first == -1;
+            QVERIFY2(!answers[1].second.contains("none_recognized"), answers[1].second.constData());
+            QCOMPARE(answers[1].first, 4);
+            QVERIFY(answers[1].second.contains("Banned"));
+            QTest::qWait(50);
+            QCOMPARE(answers.size(), 2);
+        }
+        qInfo("given up in %d of 5 rounds", given_up);
+    }
+
     void reads_reports() {
         const auto view = [](const QByteArray& text) { return std::string_view(text.constData(), size_t(text.size())); };
         const auto entry = parse_report(view(report("disk_io_stall", 41.5)));

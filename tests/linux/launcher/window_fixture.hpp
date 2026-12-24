@@ -39,7 +39,9 @@ protected:
     std::unique_ptr<QTemporaryDir> dir_;
     std::unique_ptr<MainWindow> window_;
 
-    LauncherSettings settings() const { return {fake_programs(), dir_->path(), dir_->path() + "/launcher.conf"}; }
+    QString program_;  // the capture program of the next window
+
+    LauncherSettings settings() const { return {{program_, fake_programs().starter}, dir_->path(), dir_->path() + "/launcher.conf"}; }
 
     void open(bool accept) {
         window_ = std::make_unique<MainWindow>(settings());
@@ -62,6 +64,7 @@ protected:
 private slots:
     void init() {
         clear_fake_settings();
+        program_ = fake_programs().capture;
         dir_ = std::make_unique<QTemporaryDir>();
         add_game(dir_->path(), "10", "Alpha Quest", "none");
         add_game(dir_->path(), "20", "Beta Arena", "anti_cheat");

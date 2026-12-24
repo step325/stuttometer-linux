@@ -93,9 +93,13 @@ void MainWindow::start_capture(CaptureRequest request, const QString& game_name)
         return;
     }
     if (capture_.is_active()) return;
+    if (!is_safe_for_root(settings_.programs.capture)) {
+        setup_->show_problem(say(text::REFUSED_PROGRAM));
+        return;
+    }
     captured_ = request.target;
-    capture_page_->begin(say(has_probe ? text::CAPTURE_WITH_PROBE : text::CAPTURE_WITH_MANGOHUD).arg(game_name),
-                         as_terminal_line(settings_.programs.capture, command.arguments));
+    arguments_ = command.arguments;
+    capture_page_->begin(say(has_probe ? text::CAPTURE_WITH_PROBE : text::CAPTURE_WITH_MANGOHUD).arg(game_name));
     report_folder_.start(request.report_folder);
     pages_->setCurrentWidget(capture_page_);
     if (!capture_.start(settings_.programs, command.arguments)) handle_end(CaptureEnd::FAILED);
@@ -103,7 +107,9 @@ void MainWindow::start_capture(CaptureRequest request, const QString& game_name)
 
 void MainWindow::handle_end(CaptureEnd end) {
     report_folder_.stop();
-    capture_page_->show_end(end);
+    // The line gives the program to root too, and the question for the password may have been open for long.
+    const bool offers_line = can_use_terminal(end) && is_safe_for_root(settings_.programs.capture);
+    capture_page_->show_end(end, offers_line ? as_terminal_line(settings_.programs.capture, arguments_) : QString());
     if (end == CaptureEnd::ANTI_CHEAT || end == CaptureEnd::UNDETERMINED) {
         setup_->set_verdict(GameVerdict::from_refused_capture(captured_, end == CaptureEnd::ANTI_CHEAT ? 4 : 5));
     }

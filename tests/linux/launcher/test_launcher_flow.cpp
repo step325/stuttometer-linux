@@ -121,6 +121,36 @@ private slots:
         save_image(*window_, "8-not-authorized");
     }
 
+    // It was fine when the window opened, and it is looked at again before root gets it.
+    void a_program_changed_meanwhile_is_not_started() {
+        const QString folder = dir_->path() + "/app";
+        QVERIFY(QDir().mkpath(folder) && QFile::copy(program_, folder + "/stuttometer"));
+        const QFile::Permissions safe = QFile::permissions(folder + "/stuttometer"), safe_folder = QFile::permissions(folder);
+        program_ = folder + "/stuttometer";
+        open(true);
+        select("Alpha Quest");
+        const auto is_refused = [this] {
+            click(*window_, "start_capture");
+            return label(*window_, "problem") == say(text::REFUSED_PROGRAM) && find<QListWidget>(*window_, "games")->isVisible();
+        };
+        QVERIFY(QFile::setPermissions(program_, safe | QFile::WriteOther) && is_refused());
+        QVERIFY(QFile::setPermissions(program_, safe) && QFile::setPermissions(folder, safe_folder | QFile::WriteGroup) && is_refused());
+        QVERIFY(QFile::setPermissions(folder, safe_folder) && QFile::rename(program_, folder + "/other") && is_refused());
+        QVERIFY(QFile::link(folder + "/other", program_) && is_refused());
+        QVERIFY(!QFile::exists(dir_->path() + "/log"));
+
+        save_image(*window_, "10-program-changed");
+
+        // Also between the question for the password and the line for the terminal.
+        QVERIFY(QFile::remove(program_) && QFile::rename(folder + "/other", program_));
+        qputenv("FAKE_STARTER", "deny");
+        click(*window_, "start_capture");
+        QVERIFY(QFile::setPermissions(program_, safe | QFile::WriteOther));
+        QTRY_COMPARE(label(*window_, "capture_title"), say(text::END_NOT_AUTHORIZED));
+        QCOMPARE(label(*window_, "capture_detail"), say(text::REFUSED_PROGRAM));
+        QVERIFY(!find<QLineEdit>(*window_, "terminal_line")->isVisible() && find<QLineEdit>(*window_, "terminal_line")->text().isEmpty());
+    }
+
     void a_running_game_uses_its_process_id() {
         open(true);
         window_->setup_page().add_process(4242, "Game.exe");

@@ -19,10 +19,11 @@ class CapturePage : public QWidget {
 public:
     explicit CapturePage(QWidget* parent = nullptr);
 
-    void begin(const QString& description, const QString& terminal_line);
+    void begin(const QString& description);
     void show_state(CaptureState state);
     void show_slow_stop();
-    void show_end(CaptureEnd end);
+    // terminal_line: for an end that leaves the terminal as a way; empty when the program must not be started.
+    void show_end(CaptureEnd end, const QString& terminal_line);
     void add_output(const QString& text);
     void add_report(const ReportEntry& entry) { stutters_->add(entry); }
 

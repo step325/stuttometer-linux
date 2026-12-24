@@ -10,6 +10,8 @@ inline constexpr char REFUSED_VERDICT[] = "This game has not been checked yet.";
 inline constexpr char REFUSED_PROBE[] = "The probe is blocked for this game.";
 inline constexpr char REFUSED_NAME[] = "Enter the name of the game program without a folder, for example Game.exe.";
 inline constexpr char REFUSED_RATE[] = "Enter a refresh rate between 20 and 1000 Hz.";
+inline constexpr char REFUSED_PROGRAM[] =
+    "The stuttometer program is gone, or other users can now change it or a folder above it. It must not start as root.";
 inline constexpr char REFUSED_FOLDER[] = "Reports cannot be saved in this folder. Choose another one.";
 inline constexpr char REFUSED_LOG_FOLDER[] = "MangoHud needs the folder ~/stuttometer-logs, which could not be created. Check your home folder.";
 

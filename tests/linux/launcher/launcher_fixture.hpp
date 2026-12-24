@@ -24,7 +24,7 @@ inline stuttometer::launcher::Programs fake_programs() {
     return {QStringLiteral(STT_FAKE_STUTTOMETER), {QStringLiteral(STT_FAKE_STARTER), {QStringLiteral("--disable-internal-agent")}}};
 }
 
-// A folder of a game whose check gives this verdict: "none", "anti_cheat", "undetermined", "garbage", "hang".
+// A folder of a game whose check gives this verdict: "none", "anti_cheat", "undetermined", "garbage", "hang", "slow".
 inline QString add_game(const QString& home, const QString& id, const QString& name, const QByteArray& verdict) {
     const QString apps = home + "/.local/share/Steam/steamapps";
     write_file(apps + "/appmanifest_" + id + ".acf", "\"AppState\" { \"appid\" \"" + id.toUtf8() + "\" \"name\" \"" + name.toUtf8() +

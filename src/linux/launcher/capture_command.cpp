@@ -41,8 +41,23 @@ CommandRefusal find_refusal(const CaptureRequest& request) {
     return is_report_folder(request.report_folder) ? CommandRefusal::NONE : CommandRefusal::BAD_REPORT_FOLDER;
 }
 
+// Fish reads \' and \\ also inside single quotes, a POSIX shell does not. So these two characters always stand outside,
+// where both read them alike, and everything else inside.
 QString quote_for_shell(const QString& word) {
-    return "'" + QString(word).replace('\'', QStringLiteral("'\\''")) + "'";
+    QString quoted;
+    bool is_inside = false;
+    const auto set_inside = [&](bool inside) {
+        if (is_inside != inside) quoted += '\'';
+        is_inside = inside;
+    };
+    for (const QChar c : word) {
+        const bool is_special = c == '\'' || c == '\\';
+        set_inside(!is_special);
+        if (is_special) quoted += '\\';
+        quoted += c;
+    }
+    set_inside(false);
+    return word.isEmpty() ? QStringLiteral("''") : quoted;
 }
 
 } // namespace

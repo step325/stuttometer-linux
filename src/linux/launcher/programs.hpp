@@ -24,9 +24,12 @@ struct Programs {
 bool may_run_as(uid_t effective_uid) noexcept;
 bool is_trusted_owner(uid_t owner, uid_t user) noexcept;
 
+// Whether root may run this file: it is a program, and nobody but root and this user can change it, its folder or put
+// another folder in the place of one above. To be asked again right before each start.
+bool is_safe_for_root(const QString& program);
+
 // The stuttometer beside the launcher, with links resolved, never one from PATH: it will run as root.
-// Empty when it is missing, not a program, or when it or its folder belongs to another user or can be
-// written by the group or by others.
+// Empty when it is missing or not safe for root.
 QString find_capture_program(const QString& launcher_file);
 
 } // namespace stuttometer::launcher
