@@ -34,6 +34,7 @@ Done:
 - [x] First capture of a real game (Unity on Proton)
 - [x] Protection for games with anti-cheat: recognition, probe refused, no option to override
 - [x] Capture without a probe: frame times from the MangoHud log
+- [x] The `main` branch of this fork is the Linux version; work in progress is on `linux-port`
 
 Next:
 
@@ -44,7 +45,9 @@ Next:
 - [ ] Pressure on GPU memory with the NVIDIA driver
 - [ ] Audio dropouts inside the PipeWire graph
 - [ ] Test run on the 6.6 kernel
-- [ ] Release archives published on GitHub
+- [ ] Release archives published on GitHub, with version numbers of this fork (`0.16.2-linux.N`)
+- [ ] Build and tests run automatically on Linux with every push
+- [ ] Ask the author of the original whether the port can become part of it
 - [ ] Check that the Windows build is unchanged by the port
 
 ## Requirements
