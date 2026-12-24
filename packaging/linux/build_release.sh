@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the generic x86-64 release of Stuttometer for Linux in a rootless podman container.
-# The result is in dist/linux-x86_64: the two programs, the licenses, an archive, SHA256SUMS.
+# Builds the generic x86-64 release of Stuttometer for Linux in rootless podman containers.
+# The result is in dist/linux-x86_64: the programs, the licenses, an archive, SHA256SUMS.
 set -euo pipefail
 
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,7 +41,7 @@ mkdir -p -- "$(dirname -- "$out")"
 work="$(mktemp -d -- "$(dirname -- "$out")/.build.XXXXXX")"
 trap 'rm -rf -- "${work:?}"' EXIT
 trap 'exit 130' INT TERM HUP
-mkdir "$work/src" "$work/out"
+mkdir -m 755 "$work/src" "$work/out"
 
 # A snapshot: the container sees only these files, and later edits do not reach the build.
 cd -- "$repo"
@@ -54,19 +54,32 @@ commit="$(git rev-parse HEAD)"
 epoch="$(git log -1 --format=%ct)"
 
 # Only this step has network: it downloads the pinned packages and sources.
-image="localhost/stuttometer-release-build:$(cat "$here/Containerfile" "$here/static_deps.sh" | sha256sum | cut -c1-16)"
-podman image exists "$image" \
-    || podman build --format docker --tag "$image" --file "$here/Containerfile" "$here"
+recipe="$(cat "$here/Containerfile" "$here/static_deps.sh" | sha256sum | cut -c1-16)"
+image_for() { # programs or launcher; both are stages of the Containerfile
+    local image="localhost/stuttometer-$1-build:$recipe"
+    podman image exists "$image" \
+        || podman build --format docker --target "$1" --tag "$image" --file "$here/Containerfile" "$here" >&2 || return 1
+    echo "$image"
+}
+programs_image="$(image_for programs)"
+launcher_image="$(image_for launcher)"
 
-podman run --rm --network=none --cap-drop=all --security-opt=no-new-privileges --read-only \
-    --pids-limit=2048 --tmpfs /build:rw,exec,mode=0755 --tmpfs /tmp:rw,mode=1777 \
-    --volume "$work/src:/src:ro,Z" --volume "$work/out:/out:rw,Z" \
-    --env JOBS="$jobs" --env SOURCE_DATE_EPOCH="$epoch" --env SOURCE_COMMIT="$commit" \
-    --env KERNEL_RELEASE="$(uname -r)" --env WITH_FIXTURES="${fixtures:+1}" \
-    "$image" /src/packaging/linux/build_in_container.sh
-podman run --rm --network=none --cap-drop=all --security-opt=no-new-privileges --read-only \
-    --volume "$work/src:/src:ro,z" --volume "$work/out:/out:ro,z" \
-    "$image" /src/packaging/linux/check_release.sh /out/stage
+confined=(podman run --rm --network=none --cap-drop=all --security-opt=no-new-privileges --read-only)
+compile_in() { # image script
+    "${confined[@]}" --pids-limit=2048 --tmpfs /build:rw,exec,mode=0755 --tmpfs /tmp:rw,mode=1777 \
+        --volume "$work/src:/src:ro,Z" --volume "$work/out:/out:rw,Z" \
+        --env JOBS="$jobs" --env SOURCE_DATE_EPOCH="$epoch" --env SOURCE_COMMIT="$commit" \
+        --env KERNEL_RELEASE="$(uname -r)" --env WITH_FIXTURES="${fixtures:+1}" \
+        "$1" "/src/packaging/linux/$2"
+}
+# The launcher first: the second script makes the archive.
+compile_in "$launcher_image" build_launcher_in_container.sh
+compile_in "$programs_image" build_in_container.sh
+"${confined[@]}" --volume "$work/src:/src:ro,z" --volume "$work/out:/out:ro,z" \
+    "$programs_image" /src/packaging/linux/check_release.sh /out/stage
+# With the oldest Qt it is meant for, and not as root, which it refuses.
+"${confined[@]}" --user 1000:1000 --volume "$work/out:/out:ro,z" \
+    "$launcher_image" /out/stage/stuttometer-launcher --version
 
 rm -rf -- "${out:?}"
 mv -- "$work/out/stage" "$out"

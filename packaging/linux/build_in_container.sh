@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs inside the build container, without network: compiles /src (read only) and leaves the
-# release in /out. Environment: JOBS, SOURCE_DATE_EPOCH, SOURCE_COMMIT, KERNEL_RELEASE,
+# release in /out, with the launcher that build_launcher_in_container.sh left there. Environment: JOBS, SOURCE_DATE_EPOCH, SOURCE_COMMIT, KERNEL_RELEASE,
 # WITH_FIXTURES (1 also builds the fake game used by the VM check, outside the archive).
 set -euo pipefail
 
@@ -59,6 +59,7 @@ write_build_info() { # file
         dpkg-query -W -f '  ${source:Package} ${source:Version}\n' libdrm-dev libelf-dev zlib1g-dev libstdc++-12-dev
         echo "Debian packages of the C library (linked dynamically, headers and start files only):"
         dpkg-query -W -f '  ${source:Package} ${source:Version}\n' libc6-dev
+        cat "$out/launcher-info.txt"
     } >"$1"
 }
 

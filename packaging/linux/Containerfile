@@ -1,9 +1,10 @@
-# Toolchain of the generic Linux release. Used only to compile, never to run a capture.
+# Toolchains of the generic Linux release, one image for the command line programs and one for the
+# launcher. Used only to compile, never to run a capture.
 #
 # Debian 12: the oldest distribution in support whose cmake (3.25) and compiler (GCC 12) can
 # build the project, so the binaries ask for an old glibc. Everything is pinned: the image by
 # digest, the packages by the date of the Debian archive, the other sources by SHA256.
-FROM docker.io/library/debian:bookworm-20261218-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+FROM docker.io/library/debian:bookworm-20261218-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS programs
 
 ARG DEBIAN_SNAPSHOT=20261218T000000Z
 # bpftool with the libbpf it belongs to (1.8). uprobe.multi needs libbpf 1.3, Debian 12 has 1.1.
@@ -52,3 +53,26 @@ RUN /opt/static_deps.sh
 
 ENV PATH=/opt/static/bin:/usr/lib/llvm-19/bin:/usr/local/bin:/usr/bin:/bin \
     PKG_CONFIG_LIBDIR=/opt/static/lib/pkgconfig
+
+# The launcher is linked to the Qt of the system it runs on, which must not be older than this one:
+# Debian 13, with Qt 6.8, is the first Debian that is new enough for the launcher (6.5). No library of
+# this image goes into the archive.
+FROM docker.io/library/debian:trixie-20261218-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS launcher
+
+ARG DEBIAN_SNAPSHOT=20261218T000000Z
+
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+ENV LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+
+RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    for entry in "debian trixie" "debian trixie-updates" "debian-security trixie-security"; do \
+        read -r archive suite <<<"$entry"; \
+        echo "deb [check-valid-until=no] http://snapshot.debian.org/archive/$archive/$DEBIAN_SNAPSHOT $suite main"; \
+    done >/etc/apt/sources.list; \
+    apt-get -o Acquire::Retries=5 update; \
+    apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+        binutils cmake g++ ninja-build qt6-base-dev; \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb
+
+COPY --from=programs /opt/sources/json /opt/sources/json
+COPY --from=programs /opt/sources/cli11 /opt/sources/cli11

@@ -3,6 +3,8 @@
 # usage: check_release.sh DIR   (DIR as made by build_release.sh; needs binutils)
 # Nothing is executed. Exit code: 0 when every check passes, 1 otherwise, 2 on wrong usage.
 # GLIBC_LIMIT (default 2.35, as in Ubuntu 22.04) is the newest glibc the programs may ask for.
+# The launcher also uses Qt and the C++ library of the system: of these too, the list and the newest
+# versions are fixed here. install.sh and README.md name the version of Qt.
 set -euo pipefail
 export LC_ALL=C
 
@@ -41,21 +43,30 @@ above_baseline() { # disassembly
         }' "$1"
 }
 
-check_generic() { # program
-    local name="$1" needed newest found
+newest_version() { # prefix of the version names: GLIBC, Qt...
+    grep -oE "\($1_[0-9.]+\)" "$work/imports" | tr -d '()' | sort -uV | tail -n 1 || true
+}
+
+check_newest() { # program prefix limit
+    local newest last
+    newest="$(newest_version "$2")"
+    last="$(printf '%s\n' "$2_$3" "$newest" | sort -V | tail -n 1)"
+    report "$1: newest $2 symbol" "$([[ -n "$newest" && "$last" == "$2_$3" ]] && echo 0 || echo 1)" \
+        "$newest, limit $2_$3"
+}
+
+check_generic() { # program, libraries it may load as a pattern, what they are
+    local name="$1" needed found
     needed="$(sed -n 's/.*x86 ISA needed: *//; T; s/, x86 [a-zA-Z].*//; p' "$work/notes")"
     report "$name: ISA needed" "$([[ "$needed" =~ ^(x86-64-baseline)?$ ]] && echo 0 || echo 1)" "${needed:-none}"
 
     needed="$(sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' "$work/dynamic" | sort | paste -sd' ')"
-    found="$(tr ' ' '\n' <<<"$needed" | grep -vE '^(libc|libm)\.so\.6$|^ld-linux-x86-64\.so\.2$' | paste -sd' ' || true)"
-    report "$name: only glibc is dynamic" "$([[ -n "$needed" && -z "$found" ]] && echo 0 || echo 1)" "$needed"
+    found="$(tr ' ' '\n' <<<"$needed" | grep -vxE -- "$2" | paste -sd' ' || true)"
+    report "$name: only $3 is dynamic" "$([[ -n "$needed" && -z "$found" ]] && echo 0 || echo 1)" "$needed"
     report "$name: no library search path" "$(hasnt '\((RPATH|RUNPATH)\)' "$work/dynamic")"
     report "$name: standard loader" "$(has 'interpreter: /lib64/ld-linux-x86-64\.so\.2\]' "$work/segments")"
 
-    newest="$(grep -oE 'GLIBC_[0-9.]+' "$work/imports" | sort -uV | tail -n 1)"
-    found="$(printf '%s\n' "GLIBC_$limit" "$newest" | sort -V | tail -n 1)"
-    report "$name: newest glibc symbol" "$([[ -n "$newest" && "$found" == "GLIBC_$limit" ]] && echo 0 || echo 1)" \
-        "$newest, limit GLIBC_$limit"
+    check_newest "$name" GLIBC "$limit"
 
     above_baseline "$work/code" >"$work/above"
     report "$name: only baseline instructions" "$([[ -s "$work/above" ]] && echo 1 || echo 0)" \
@@ -97,7 +108,8 @@ check_cxx_hardening() { # program file
     report "$name: libstdc++ assertions" "$(has 'operator.*\[with _Tp = (const )?stuttometer::' "$work/strings")"
 }
 
-for name in stuttometer stuttometer-vkprobe; do
+glibc='lib[cm]\.so\.6|ld-linux-x86-64\.so\.2'
+for name in stuttometer stuttometer-vkprobe stuttometer-launcher; do
     file="$dir/$name"
     [[ -f "$file" && -x "$file" ]] || { report "$name: present" 1; continue; }
     readelf -nW "$file" >"$work/notes"
@@ -106,10 +118,19 @@ for name in stuttometer stuttometer-vkprobe; do
     readelf -hW "$file" >"$work/header"
     objdump -T "$file" >"$work/imports"
     objdump -dw "$file" >"$work/code"
-    check_generic "$name"
+    if [[ "$name" == stuttometer-launcher ]]; then
+        check_generic "$name" "$glibc|libQt6(Core|Gui|Widgets)\.so\.6|libstdc\+\+\.so\.6|libgcc_s\.so\.1" \
+            "Qt with the C and C++ libraries"
+        check_newest "$name" Qt 6.8
+        check_newest "$name" GLIBCXX 3.4.33 # this and the next: GCC 14
+        check_newest "$name" CXXABI 1.3.15
+    else
+        check_generic "$name" "$glibc" glibc
+    fi
     check_hardening "$name"
-    [[ "$name" == stuttometer ]] && check_cxx_hardening "$name" "$file"
+    [[ "$name" == stuttometer-vkprobe ]] || check_cxx_hardening "$name" "$file"
 done
+report "stuttometer-launcher.desktop: starts the launcher" "$(has '^Exec=stuttometer-launcher$' "$dir/stuttometer-launcher.desktop")"
 
 if (cd -- "$dir" && sha256sum --quiet -c SHA256SUMS) >/dev/null 2>&1; then
     report "SHA256SUMS" 0

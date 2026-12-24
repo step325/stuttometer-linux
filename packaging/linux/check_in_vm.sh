@@ -13,7 +13,7 @@ vm="$here/../../tests/linux/vm"
 (($# >= 2 && $# <= 4)) && [[ -x "$1/stuttometer" && -x "$2/fake_game" ]] \
     || { echo "usage: check_in_vm.sh DIST FIXTURES [CPU [IMAGE]]" >&2; exit 2; }
 dist="$1" fixtures="$2" cpu="${3:-Nehalem}"
-image="${4:-$(sed -n 's/^FROM //p' "$here/Containerfile")}"
+image="${4:-$(sed -n 's/^FROM \(.*\) AS programs$/\1/p' "$here/Containerfile")}"
 
 work="$(mktemp -d)" container=""
 cleanup() {
