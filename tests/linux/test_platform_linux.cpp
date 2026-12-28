@@ -46,6 +46,16 @@ static void test_capabilities_and_kernel_release() {
     STUTTO_ASSERT(!li::is_supported_kernel_release("6.5.13"));
     STUTTO_ASSERT(!li::is_supported_kernel_release("5.8.0"));
     STUTTO_ASSERT(!li::is_supported_kernel_release("4.18.0-553.el8"));
+
+    // Kernels whose uprobe.multi observes only the main thread: fixed in 6.6.35 and 6.9.5.
+    for (const char* release : {"6.6.0-060600-generic", "6.6.34", "6.7.12", "6.8.0-90-generic", "6.9-rc3", "6.9.4-arch1-1"}) {
+        STUTTO_ASSERT_MSG(li::may_miss_threads(release), release);
+    }
+    for (const char* release : {"6.6.35", "6.6.166-0606166-generic", "6.9.5", "6.10", "6.12.1-arch1-1", "7.6.0", "5.8.0", "", "6", "x"}) {
+        STUTTO_ASSERT_MSG(!li::may_miss_threads(release), release);
+    }
+    STUTTO_ASSERT(!li::kernel_release().empty());
+
     STUTTO_ASSERT(stuttometer::get_os_build_string().rfind("Linux ", 0) == 0);
     STUTTO_ASSERT(stuttometer::is_supported_windows_build());
     STUTTO_ASSERT(stuttometer::enable_system_profile_privilege() == stuttometer::is_running_as_admin());

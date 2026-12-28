@@ -65,9 +65,20 @@ jobs:
         run: tests/linux/ci/run_ctest.sh build-linux -LE vm
 
   vm:
-    name: Live tests in a virtual machine
+    name: Live tests in a virtual machine (${{ matrix.name }})
     runs-on: ubuntu-26.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: kernel of Ubuntu
+            kernel: ""
+            exclude: ""
+          - name: Linux 6.6, the oldest supported
+            kernel: oldest
+            # Its short stall on a busy disk is not reliable on 6.6, see DESIGN.md. vm_no_probe checks the disk there.
+            exclude: ^vm_causes$
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,11 +86,15 @@ jobs:
       - name: Install the build tools and the virtual machine
         run: tests/linux/ci/install_packages.sh vm
       - name: Fetch the kernel of the virtual machine
-        run: tests/linux/ci/fetch_kernel.sh "$RUNNER_TEMP/kernel" | tee -a "$GITHUB_ENV"
+        env:
+          KERNEL: ${{ matrix.kernel }}
+        run: tests/linux/ci/fetch_kernel.sh "$RUNNER_TEMP/kernel" ${KERNEL:+"$KERNEL"} | tee -a "$GITHUB_ENV"
       - name: Build
         run: |
           cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
           ninja -C build-linux
       # One at a time: a busy host makes the results invalid.
       - name: Test
-        run: tests/linux/ci/run_ctest.sh build-linux -L vm -V
+        env:
+          EXCLUDE: ${{ matrix.exclude }}
+        run: tests/linux/ci/run_ctest.sh build-linux -L vm ${EXCLUDE:+-E "$EXCLUDE"} -V
