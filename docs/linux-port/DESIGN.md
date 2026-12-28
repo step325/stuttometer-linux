@@ -167,7 +167,10 @@ scheduling and block I/O 1 ms.
 They are separate objects so that one subsystem can fail to load and the rest still work. `stt_cfg`,
 `stt_counters` and the rings are created once and shared with `bpf_map__reuse_fd`. All programs use BTF
 tracepoints, fentry/fexit or `uprobe.multi`: none needs tracefs (root only). Minimum kernel: 6.6, for
-`uprobe.multi`. Tested on 6.18 and 7.3 **[V]**.
+`uprobe.multi`. Tested on 6.6.166, 6.12.123, 6.18 and 7.3 **[V]**. From 6.6.0 to 6.6.34 its filter by process lets only the main
+thread through: no frame of the fake game was seen on 6.6.0, 6.6.10 and 6.6.30, all of them on 6.6.35 **[V]**. By the versions of the
+fix (46ba0e49b642) 6.7.0 to 6.9.4 are affected too **[N]**. Attaching without the filter would put the probe into other processes, so the
+program only warns.
 
 Three rings: frames 1 MiB, system 8 MiB, process 64 KiB, so that a storm of one kind cannot drop the others. Any local
 user can rename a process millions of times per second: when process events shared the frames ring, such a storm hid all 1854 frames of a
@@ -635,7 +638,12 @@ Risks:
 5. **Frame generation**: frames created inside the driver may not pass through `vkQueuePresentKHR` **[N]**.
 6. **Flatpak Steam** may use its own Mesa: the helper's offsets would not apply, discovery should **[N]**.
 7. **Function names in fentry** (`handle_mm_fault`, `try_to_compact_pages`, `snd_pcm_update_hw_ptr0`) are not
-   stable between kernels. A missing one disables its object only.
+   stable between kernels. A missing one disables its object only. The arguments of a tracepoint are not stable either: `group_dead`
+   of `sched_process_exit` exists in 6.16 but not in 6.15 **[V]**, and until `0.16.2-linux.2` `process.bpf.c` named it, so that
+   object was refused by every older kernel. Try the oldest kernel, not only the newest.
+   **Bit fields** need `BPF_CORE_READ_BITFIELD`: in a plain read the loader corrects the byte and not the bit. `in_iowait` is bit 3 of its
+   byte on 6.6.166 and 7.3, bit 4 on 6.12.123 and 6.18 **[V]**; read plainly, with a build made on 7.3, `causes` blamed the GPU for
+   `disk_quick` on the latter two. Tests on the kernel of the build cannot see this.
 8. Upstream merges: the guards in `etw_session.hpp` are the most exposed point.
 
 Decisions taken on the four open questions: a warning at every start was enough for anti-cheat at first, now such games are refused
@@ -736,6 +744,12 @@ tolerances use stolen time. ctest counts a skipped case in "100% tests passed": 
 frames of its own, which are reported with `disk_io_stall` and put the injected stalls in their cooldown. In one run of seven with the sanitizers (9.1%
 overall, so below the limit) all four injected stalls were hidden this way and the case failed with `disk_busy: 0 matched`; repeated,
 it passed. A per-scenario limit of 10% would reject every run, so the rule is unchanged: repeat a `causes` failure on a quieter host.
+
+**`disk_busy` on 6.6.166 is not reliable.** It failed in 5 of 6 runs on a quiet host, while 6.12, 6.18 and 7.3 passed. The injected 24 MiB
+take 15 to 46 ms there, of which the thread waits for the disk 10 to 15 ms in most stalls and for a CPU in much of the rest, so the
+disk is not named, or not first. With 96 MiB in a copy of the test 10 of 11 reported stalls had the disk first; the other was close (0.62 against
+0.65 for the CPU) **[V]**. The test is unchanged; on GitHub `causes` runs on the kernel of
+Ubuntu only, and `no_probe` checks the disk on 6.6.
 
 **One wait in pieces.** On a busy disk the reading thread, once woken, may queue for a CPU for more than 2 ms. That was the longest
 gap inside an I/O episode, so a wait of 80 ms became 2 to 9 records. Below 40 ms each they do not exclude `gpu_pipeline_stall` in the correlator, which came

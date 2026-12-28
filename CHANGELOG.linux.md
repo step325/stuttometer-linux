@@ -4,6 +4,20 @@ One entry for every release of this fork, newest first. The first part of a vers
 [original](https://github.com/xdr0p/stuttometer), the number after `-linux.` counts the releases of the fork.
 `packaging/linux/release.sh` refuses a version without an entry here, and the entry becomes the text of the release.
 
+## 0.16.2-linux.3
+
+Corrections for kernels other than the one the release was built on. Updating is recommended to everybody.
+
+- **Waits for the disk are recognized on every kernel.** The capture looked for one bit of the kernel's data where the kernel of the build
+  has it. Where that bit is elsewhere, stutters made of many quick disk requests could be blamed on the GPU. Seen on 6.12 and 6.18
+  with a program built on 7.3.
+- **Process events work before Linux 6.16.** The program that observes the start and the end of processes was refused by those kernels:
+  `--self-check` ended with "capture is not possible or incomplete", and a capture went on without these events.
+- **Linux 6.6.0 to 6.6.34 and 6.7.0 to 6.9.4** let a probe see only the main thread of a game, so often no frame at all. The fault is in the
+  kernel, fixed in 6.6.35 and 6.9.5. `--self-check` and the "No frames seen" message now say so.
+- **Tested** on 6.6.166 and 6.12.123 too, besides 6.18 and 7.3. On 6.6 a short stutter on a disk that is already busy may be blamed on
+  the CPU or on interrupts.
+
 ## 0.16.2-linux.2
 
 The graphical launcher is now in the archive. The capture is the same as in `0.16.2-linux.1`.

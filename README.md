@@ -44,6 +44,7 @@ Done:
   CPU without AVX
 - [x] Launcher as a ready-made program in the release archive, installed with a menu entry where the system has Qt 6.8 or newer
 - [x] The Windows build and its tests still pass with the port (the workflow of the original, on this fork)
+- [x] Live tests on the oldest supported kernel series, 6.6, and on 6.12; on GitHub 6.6 is tried with every push (all cases but `causes`)
 
 Next:
 
@@ -53,12 +54,12 @@ Next:
 - [ ] Frame generation, 32-bit games, Steam as Flatpak
 - [ ] Pressure on GPU memory with the NVIDIA driver
 - [ ] Audio dropouts inside the PipeWire graph
-- [ ] Test run on the 6.6 kernel
 - [ ] Ask the author of the original whether the port can become part of it
 
 ## Requirements
 
-- x86-64, Linux 6.6 or newer with BTF (`/sys/kernel/btf/vmlinux`). Tested on 6.18 and 7.3.
+- x86-64, Linux 6.6 or newer with BTF (`/sys/kernel/btf/vmlinux`), but not 6.6.0 to 6.6.34 nor 6.7.0 to 6.9.4, see
+  [Known limits](#known-limits). Tested on 6.6.166, 6.12, 6.18 and 7.3.
 - Root at the start only, see [Privileges](#privileges).
 - A game that draws with Vulkan (native, DXVK, VKD3D-Proton), EGL or GLX.
 - `stuttometer-vkprobe` in the same directory as `stuttometer`. It finds the driver functions.
@@ -246,6 +247,8 @@ A signal that is absent is listed as inactive in every report, and is never name
   while it runs has a probe until the next check, at most 0.25 s later plus the time to remove it.
 - **32-bit games that are already running** are not seen. Start stuttometer first, then the game.
 - **Frame generation**: frames made inside the driver may not pass through the probed function. Not tested.
+- **Linux 6.6.0 to 6.6.34 and 6.7.0 to 6.9.4** let a probe see only the main thread of a game, so often no frame at all. Fixed in 6.6.35 and
+  6.9.5; a distribution may have the fix under an older number. `--self-check` warns about these versions.
 - **Flatpak** games may bring their own driver: start stuttometer first. Not tested.
 - **Driver updated while the game runs**: the old driver code gets no probe and a message asks to restart the game.
 - **GPU memory** eviction is not observed. On NVIDIA the driver offers no event for it.
