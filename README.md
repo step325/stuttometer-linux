@@ -71,8 +71,8 @@ Download the archive of the newest version and `SHA256SUMS` from the
 
 ```bash
 sha256sum -c SHA256SUMS                         # the download is complete
-tar -xf stuttometer-0.16.2-linux.2-x86_64.tar.gz
-cd stuttometer-0.16.2-linux.2-x86_64
+tar -xf stuttometer-0.16.2-linux.3-x86_64.tar.gz
+cd stuttometer-0.16.2-linux.3-x86_64
 ./install.sh                                    # copies the programs to ~/.local/bin, without root
 ```
 
