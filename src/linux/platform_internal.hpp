@@ -39,6 +39,13 @@ bool has_tracing_capabilities(std::istream& status);
 // True for kernel releases that provide every BPF feature the capture needs (6.6+).
 bool is_supported_kernel_release(std::string_view release);
 
+// True for the releases whose uprobe.multi observes only the main thread of a process: 6.6.0 to
+// 6.6.34 and 6.7.0 to 6.9.4. A distribution may have the fix (46ba0e49b642) under an older number.
+bool may_miss_threads(std::string_view release);
+
+// Release of the running kernel, as "uname -r" prints it.
+std::string kernel_release();
+
 // Prefers the argv[0] basename (split on '/' and '\') when comm is empty or, having the
 // 15 bytes at which the kernel cuts it, is a truncation of it.
 // The result points into one of the two arguments.

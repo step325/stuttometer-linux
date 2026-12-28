@@ -27,12 +27,16 @@ struct {
 static __always_inline void switch_out(struct task_struct *prev, struct task_struct *next,
 				       bool voluntary, __u64 now)
 {
+	/*
+	 * in_iowait is a single bit whose place differs between kernels. A plain read would look for it
+	 * where the kernel of the build has it: the loader corrects the byte, not the bit.
+	 */
 	struct off_cpu state = {
 		.out_ns = now,
 		.next_tid = next->pid,
 		.next_pid = next->tgid,
 		.voluntary = voluntary,
-		.iowait = voluntary && prev->in_iowait,
+		.iowait = voluntary && BPF_CORE_READ_BITFIELD(prev, in_iowait),
 	};
 	__u32 tid = prev->pid;
 

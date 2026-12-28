@@ -21,14 +21,14 @@ constexpr size_t MAX_PASSWD_ENTRY_BYTES = 1U << 20;
 
 std::atomic<bool> g_tracing_ready{false};
 
+} // namespace
+
+namespace linux_impl {
+
 std::string kernel_release() {
     utsname info{};
     return uname(&info) == 0 ? std::string(info.release) : std::string();
 }
-
-} // namespace
-
-namespace linux_impl {
 
 void set_tracing_ready(bool ready) noexcept {
     g_tracing_ready.store(ready, std::memory_order_release);
@@ -62,6 +62,22 @@ bool is_supported_kernel_release(std::string_view release) {
     return major > 6 || (major == 6 && minor >= 6);
 }
 
+bool may_miss_threads(std::string_view release) {
+    unsigned parts[3] = {};
+    const char* at = release.data();
+    const char* const end = release.data() + release.size();
+    for (unsigned& part : parts) {
+        const auto result = std::from_chars(at, end, part);
+        if (result.ec != std::errc{}) return false;
+        at = result.ptr;
+        if (at == end || *at != '.') break;  // "6.9-rc3" has no third number
+        ++at;
+    }
+    const auto [major, minor, patch] = parts;
+    if (major != 6) return false;
+    return (minor == 6 && patch < 35) || minor == 7 || minor == 8 || (minor == 9 && patch < 5);
+}
+
 } // namespace linux_impl
 
 bool is_running_as_admin() {
@@ -77,11 +93,11 @@ bool enable_system_profile_privilege() {
 
 // The name comes from the Windows API surface; here it checks the kernel version.
 bool is_supported_windows_build() {
-    return linux_impl::is_supported_kernel_release(kernel_release());
+    return linux_impl::is_supported_kernel_release(linux_impl::kernel_release());
 }
 
 std::string get_os_build_string() {
-    const std::string release = kernel_release();
+    const std::string release = linux_impl::kernel_release();
     return release.empty() ? std::string() : "Linux " + linux_impl::sanitize_utf8(release);
 }
 

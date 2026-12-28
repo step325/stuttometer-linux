@@ -4,6 +4,7 @@
 #include <iostream>
 
 #include "linux/notices.hpp"
+#include "linux/platform_internal.hpp"
 
 namespace stuttometer::linux_port {
 
@@ -72,6 +73,9 @@ void Supervisor::report_silence(uint64_t now_ns) {
     } else if (!binder_.has_present_probe()) {
         std::cerr << "It has not loaded a graphics library: is it a launcher, or the wrong process?\n";
     } else {
+        if (linux_impl::may_miss_threads(linux_impl::kernel_release())) {
+            std::cerr << "This kernel may show only those of the main thread: Linux 6.6.35, 6.9.5 or newer is needed. ";
+        }
         std::cerr << "Possible causes: it is paused or minimised; it is a 32-bit game that was already running "
                      "(start stuttometer first, then the game); it brings its own graphics driver "
                      "(Flatpak: same remedy).\n";

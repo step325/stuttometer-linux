@@ -101,12 +101,17 @@ int BPF_PROG(on_rename, struct task_struct *task, const char *comm)
 	return task->pid == task->tgid ? report_start(STT_KIND_PROC_RENAME, task, comm) : 0;
 }
 
+/*
+ * The tracepoint has a "group_dead" argument on newer kernels only, and a program that names it is
+ * refused by the others. The counter behind it is everywhere, and is already lowered at this point.
+ * When the last two threads end together both may read zero: the event is then sent twice.
+ */
 SEC("tp_btf/sched_process_exit")
-int BPF_PROG(on_exit, struct task_struct *task, bool group_dead)
+int BPF_PROG(on_exit, struct task_struct *task)
 {
 	const struct stt_config *cfg = stt_get_cfg();
 
-	if (!cfg || !group_dead)
+	if (!cfg || BPF_CORE_READ(task, signal, live.counter) != 0)
 		return 0;
 	if (cfg->target_tgid != (__u32)task->tgid &&
 	    (cfg->target_tgid || !stt_is_owned() || !take_budget(bpf_ktime_get_ns())))

@@ -9,6 +9,7 @@
 #include "linux/capture/compositor.hpp"
 #include "linux/capture/bpf_programs.hpp"
 #include "linux/capture/vk_offsets.hpp"
+#include "linux/platform_internal.hpp"
 #include "linux/privileges.hpp"
 #include "stuttometer/etw_session.hpp"
 #include "stuttometer/version.hpp"
@@ -107,6 +108,10 @@ void check_environment(std::ostream& out) {
 bool run_environment_self_check(std::ostream& out) {
     out << "Stuttometer v" << TOOL_VERSION << " self-check\n";
     print_line(out, is_supported_windows_build() ? " OK " : "WARN", "kernel", get_os_build_string());
+    if (linux_impl::may_miss_threads(linux_impl::kernel_release())) {
+        print_line(out, "WARN", "frames", "this kernel may show only those of the main thread of a game, so often none. "
+                                          "Fixed in Linux 6.6.35 and 6.9.5");
+    }
     BpfPrograms* programs = BpfPrograms::instance();
     if (programs == nullptr) {
         print_line(out, "FAIL", "BPF programs", "not loaded, root is needed");
