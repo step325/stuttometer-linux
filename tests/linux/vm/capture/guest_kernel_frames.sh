@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Frames from the kernel: by name and by process id. Then targets that are not there, and a source that cannot start.
-for module in drm_shmem_helper vgem; do
+for module in drm drm_kms_helper drm_shmem_helper vgem; do
     [[ ! -f "/payload/modules/$module.ko" ]] || /payload/bin/insmod "/payload/modules/$module.ko"
 done
 device="$(echo /dev/dri/renderD*)"

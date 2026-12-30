@@ -3,8 +3,8 @@
 : "${payload:?}" "${here:?}"
 modules="${VM_MODULES:-/usr/lib/modules/$(uname -r)}/kernel/drivers/gpu/drm"
 mkdir -p "$payload/modules"
-# drm_shmem_helper is a module of its own on some kernels, and part of the kernel on others.
-for module in drm_shmem_helper vgem/vgem; do
+# Which of these are modules, and which are part of the kernel, differs between distributions. In the order of loading.
+for module in drm drm_kms_helper drm_shmem_helper vgem/vgem; do
     [[ -f "$modules/$module.ko.zst" ]] || continue
     zstd -q -d "$modules/$module.ko.zst" -o "$payload/modules/${module##*/}.ko"
 done

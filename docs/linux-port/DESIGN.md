@@ -594,7 +594,7 @@ All live, in the VM:
 | `faults` | One BPF object that cannot load, and all of them. Frames ring full. Disk full. Directory without write permission |
 | `anticheat` | File beside the game, AppID, folder unknown: all graphics code read every 50 ms, not one byte changes, exit codes 4 and 5. Module loaded after 2 s: `55`, `cc`, `55` and exit code 4. No target: exit code 2. With the guard taken out of the program the case fails **[V]** |
 | `no_probe` | Seven scenarios with a log in MangoHud's format: each frame inside its present, injected cause first, graphics code unchanged, helper never started. A game without a log |
-| `kernel_frames` | The request of 2.9 on a `vgem` device, by name and by PID: each frame inside its request, the next request number ignored, one report of the late frame. PID that does not exist, game that closes, program that cannot attach. Skipped where the kernel has no `vgem` |
+| `kernel_frames` | The request of 2.9 on a `vgem` device, by name and by PID: each frame inside its request, the next request number ignored, one report of the late frame. PID that does not exist, game that closes, program that cannot attach. With `drm` inside the kernel (7.4) and as a module (6.6.166) **[V]**. Skipped where the kernel has no `vgem` |
 | `isolation` | game of another user, storm of renames |
 | `exports` | every output format, rotation, `--redact`, a directory name that is not UTF-8 |
 | `soak` | one minute in `ctest`, ten by hand |

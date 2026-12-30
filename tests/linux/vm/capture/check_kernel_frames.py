@@ -4,7 +4,7 @@ from pathlib import Path
 
 from capture_checks import Checks, load_events, load_reports, windows_words
 
-FRAMES, LATEST_START = 300, 60  # the capture by process id finds a game that is already running
+FRAMES, LATEST_START = 300, 150  # the capture by process id finds a game that already runs; the late frame is the 200th
 
 out = Path(sys.argv[1])
 checks = Checks()
