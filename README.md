@@ -13,8 +13,8 @@ in [docs/README.windows.md](docs/README.windows.md); what is done and what comes
 > driver code mapped in the game, and removes it at the end. It injects no library and changes no game data, but an
 > anti-cheat that checks code in memory could notice. How EAC, BattlEye, VAC and others react is **not known**.
 > The program therefore **refuses** games in which it recognizes an anti-cheat, and no option changes that. The recognition is
-> incomplete: "none recognized" does not mean "none present". For those games there is a
-> [mode without probes](#games-with-anti-cheat). The program hides nothing.
+> incomplete: "none recognized" does not mean "none present". For those games there are two
+> [ways without probes](#games-with-anti-cheat). The program hides nothing.
 >
 > **Disclaimer.** Stuttometer is provided as is, without warranty of any kind. You are responsible for how you use it, with
 > your own games and accounts. The authors are not liable for bans, suspended accounts, lost data or any other damage.
@@ -45,12 +45,19 @@ Done:
 - [x] Launcher as a ready-made program in the release archive, installed with a menu entry where the system has Qt 6.8 or newer
 - [x] The Windows build and its tests still pass with the port (the workflow of the original, on this fork)
 - [x] Live tests on the oldest supported kernel series, 6.6, and on 6.12; on GitHub 6.6 is tried with every push (all cases but `causes`)
+- [x] Frames from the kernel, without touching the game (`--frame-source kernel`, NVIDIA only): on a real game 8563 frames of the 8563
+  that MangoHud counted in one minute; in the launcher and in the live tests too
+- [x] Disk requests of other programs are no longer named first when no thread of the game waited for the disk
+- [x] Launcher tried on a desktop session with the real password prompt and a real game
+- [x] Capture without a probe tried on a real game, with the MangoHud log
+- [x] Frame counts compared with MangoHud on a real game (Unity on Proton, NVIDIA, one minute each): 8150 of 8150 with the
+  probe, 8548 of 8548 with the log
 
 Next:
 
-- [ ] Launcher tried on a desktop session with the real password prompt and a real game
-- [ ] Capture without a probe tried on a real game
-- [ ] Frame counts compared with MangoHud on a real game
+- [ ] Frames from the kernel on AMD and Intel cards
+- [ ] Launcher: a capture from the kernel tried on a desktop session with a real game (so far with the probe)
+- [ ] Waits for the file system itself, such as a btrfs commit, recognized as the disk
 - [ ] Frame generation, 32-bit games, Steam as Flatpak
 - [ ] Pressure on GPU memory with the NVIDIA driver
 - [ ] Audio dropouts inside the PipeWire graph
@@ -59,7 +66,7 @@ Next:
 ## Requirements
 
 - x86-64, Linux 6.6 or newer with BTF (`/sys/kernel/btf/vmlinux`), but not 6.6.0 to 6.6.34 nor 6.7.0 to 6.9.4, see
-  [Known limits](#known-limits). Tested on 6.6.166, 6.12, 6.18 and 7.3.
+  [Known limits](#known-limits). Tested on 6.6.166, 6.12, 6.18, 7.3 and 7.4.
 - Root at the start only, see [Privileges](#privileges).
 - A game that draws with Vulkan (native, DXVK, VKD3D-Proton), EGL or GLX.
 - `stuttometer-vkprobe` in the same directory as `stuttometer`. It finds the driver functions.
@@ -131,6 +138,33 @@ terms. `environment.capture_platform` is `linux`.
 
 ## Games with anti-cheat
 
+Two sources of frame times place no probe. The causes come from the kernel with both, but **shader compilation is not seen**: a report
+that blames the GPU by exclusion says so, and lists `user_d3d12` as inactive.
+
+| | `--frame-source kernel` | `--frame-source mangohud` |
+|---|---|---|
+| Graphics card | NVIDIA only | any |
+| In the game | nothing | the MangoHud library |
+| Preparation | none | launch options in Steam |
+| `environment.frame_source` | `kernel` | `mangohud_log` |
+
+### From the kernel
+
+```bash
+sudo ./stuttometer -t Game.exe --frame-source kernel --output-dir reports
+```
+
+For each frame NVIDIA's driver asks its kernel module when the image will be ready, and that request is what stuttometer sees. Nothing is
+placed in the game and nothing is read from its memory. **That is no guarantee either**: an anti-cheat may notice that
+stuttometer is running, and no vendor has said anything about it.
+
+- It is new. Tried with driver 620.85 on one game (Unity, Direct3D 11 through DXVK) and on `vkcube`. If another version of the driver asks in
+  another way, no frame is seen and a message says so.
+- OpenGL is only partly covered: `glxgears` gives about one request per frame, native EGL on Wayland none.
+- A game with two windows gives one series of frames, with the times of both mixed.
+
+### From the log of MangoHud
+
 `--frame-source mangohud` takes the frame times from the log of [MangoHud](https://github.com/flightlessmango/MangoHud)
 and never touches the game: no probe, no write, no helper program. The causes still come from the kernel. Tested with MangoHud 0.8.4.
 
@@ -149,15 +183,17 @@ and never touches the game: no probe, no write, no helper program. The causes st
 MangoHud is itself a library that is loaded into the game. It is in common use, but **not even for MangoHud is there a
 guarantee**: whether a game accepts it is the decision of its anti-cheat.
 
-- **Shader compilation is not seen** in this mode. A report that blames the GPU by exclusion says so, and lists `user_d3d12` as
-  inactive. `environment.frame_source` is `mangohud_log`.
 - The log does not name the thread that draws. A busy CPU is blamed on any thread of the game, with less confidence.
 - The first 2 to 3 seconds of frames are missing: MangoHud starts its log after one second, and the clock is then calibrated.
 - `autostart_log=1` is needed. Do not add `no_display`, with which MangoHud never starts the log, nor `log_interval`, with
   which it does not write every frame. The settings above replace those of your `MangoHud.conf`.
+- MangoHud writes each row before it passes the frame on. While the disk is very busy that may hold up the game itself: in a test in which
+  other programs were writing much, pauses of 0.4, 0.5 and 3 s fell between the row and the frame. Remove the launch options when you are done.
 - The log grows by about 0.1 KB per frame, 20 MB per hour at 60 FPS, and stuttometer does not delete it.
 
-**What the check looks at**: names of files in the folder of the game, files loaded in its process, and a list of about 670 Steam
+### The check
+
+**What it looks at**: names of files in the folder of the game, files loaded in its process, and a list of about 670 Steam
 games. The list is the only way to see VAC. It is repeated every 0.25 s while the probes are in place. The check needs no
 root and no network, and can be used alone. It prints JSON and ends with exit code 0, 4 or 5:
 
@@ -181,6 +217,9 @@ ninja -C build-linux stuttometer-launcher
 To install one that you built, put it in the same folder as `stuttometer` and `stuttometer-vkprobe`; `packaging/linux/stuttometer-launcher.desktop`
 is its menu entry, which finds it in `PATH`. `install.sh` does not replace a launcher that you put there: move it away first. It needs `pkexec` (polkit) to start a capture. Without it, or without the permission, it shows the command for a terminal.
 
+It captures in the same three ways as the command line: with the probe, from the kernel (offered with the NVIDIA driver only) or with
+MangoHud, for which it shows the line to paste in Steam.
+
 **What it blocks**
 
 - Nothing starts before you accept the disclaimer. If its text changes, it is asked again.
@@ -194,7 +233,7 @@ is its menu entry, which finds it in `PATH`. `install.sh` does not replace a lau
 
 **What it does not guarantee**
 
-- "No anti-cheat recognized" does not mean that there is none, and nobody guarantees that an anti-cheat accepts MangoHud.
+- "No anti-cheat recognized" does not mean that there is none, and nobody guarantees that an anti-cheat accepts MangoHud or a capture from the kernel.
 - The name of the game's program is a guess from its files. Correct it when the capture keeps waiting for the game.
 - If the launcher is killed, a running capture goes on: stop it with `pkill -INT -x stuttometer`.
 - `stuttometer` keeps the newest 100 reports in a folder and deletes older ones.
@@ -210,7 +249,7 @@ Loading eBPF programs needs root. Everything else runs as you, without any capab
    `/proc/self/status` and that root cannot be regained. Any doubt ends the program.
 5. Only now read the other options, the config file, the game's files, and create reports.
 
-With `--frame-source mangohud` the frame programs are loaded but never attached.
+With `--frame-source mangohud` or `kernel` the probes of the game are loaded but never attached.
 
 The eBPF programs only observe. A test fails if one starts to use a helper that writes to a process, changes a return
 value or sends a signal. Processes of other users are refused, by the program and again inside the kernel for frame
@@ -222,8 +261,8 @@ Never install the binary setuid or with `setcap`: every local user could then ob
 
 | Cause or signal | Linux source | State |
 |---|---|---|
-| Frame times | uprobes on the driver's present, EGL, GLX; or the MangoHud log | covered |
-| Shader compilation | driver's Vulkan pipeline creation, which DXVK and VKD3D-Proton use | replaces D3D12 PSO; absent with the MangoHud log |
+| Frame times | uprobes on the driver's present, EGL, GLX; or requests to the NVIDIA kernel driver; or the MangoHud log | covered |
+| Shader compilation | driver's Vulkan pipeline creation, which DXVK and VKD3D-Proton use | replaces D3D12 PSO; seen by the probes only |
 | Interrupts (DPC, ISR) | softirq and hardware interrupt handlers | replaces DPC, covers ISR |
 | Disk | block layer, plus the time a game thread waits for storage | covered |
 | CPU contention | scheduler switches and wakeups | covered |
@@ -253,14 +292,18 @@ A signal that is absent is listed as inactive in every report, and is never name
 - **Driver updated while the game runs**: the old driver code gets no probe and a message asks to restart the game.
 - **GPU memory** eviction is not observed. On NVIDIA the driver offers no event for it.
 - **Two displays**: the display of the game is not detected. Use `--refresh-hz` when they differ.
-- **Encrypted disks and delayed writes**: requests may be charged to a kernel thread, not to the game.
+- **Encrypted disks and delayed writes**: requests may be charged to a kernel thread, not to the game. Requests of others are named as the
+  first cause only when a thread of the game waited for the disk during the slow frame; otherwise they come last, with a remark. A thread held
+  up by the file system itself, for example by a btrfs commit, does not count as waiting for the disk, and the GPU may be blamed.
+- **A game that is suspended** (`SIGSTOP`, a debugger) looks like a stall of the GPU: its threads just sleep.
+- **With `--target-pid`** the capture does not end with the game. It says that the game has closed and goes on until you stop it.
 - **Inside a virtual machine** the host can suspend an interrupt half way, which then looks milliseconds long and may
   be ranked first. In a VM on a loaded PC, 207 of 220 softirqs of 1 ms or more were short once the stolen time was taken out.
 - **A slow read can be named twice.** A major page fault is a wait for the disk. When its disk request alone is slow
   enough, `disk_io_stall` may be ranked before `page_fault_stall`, with nearly the same confidence. Read them as one cause when
   both are listed.
 - After a report the engine is silent for about 1.4 s, as on Windows. Stutters closer than that share one report.
-- Live tests use a fake game and a fake driver in a VM. Real games are still to be measured, see `DESIGN.md`.
+- Live tests use a fake game and a fake driver in a VM. On real games there are few captures so far, and one game measured against MangoHud, see `DESIGN.md`.
 
 Cost, measured in a VM on a busy PC: about 7 us per frame, that is 0.04% of one core at 60 FPS.
 
@@ -313,6 +356,7 @@ what the game measured itself. Nothing is loaded into the kernel of the host.
 | `lifecycle` | signals, a game that dies or restarts, a replaced driver |
 | `anticheat` | a game with an anti-cheat: not one byte of its graphics code changes; one that is loaded later: probes removed |
 | `no_probe` | frames from a MangoHud log, causes from the kernel, code of the game unchanged |
+| `kernel_frames` | frames from the kernel, each inside its request; targets that are missing or close; no source of frames |
 | `faults` | missing kernel function, full ring buffer, full disk |
 | `soak` | memory and descriptors; `CAPTURE_REPEAT=10 VM_LIMIT=800 tests/linux/vm/capture/run_capture_test.sh build-linux soak` runs 10 minutes |
 

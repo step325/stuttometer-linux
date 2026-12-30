@@ -4,6 +4,25 @@ One entry for every release of this fork, newest first. The first part of a vers
 [original](https://github.com/xdr0p/stuttometer), the number after `-linux.` counts the releases of the fork.
 `packaging/linux/release.sh` refuses a version without an entry here, and the entry becomes the text of the release.
 
+## 0.16.2-linux.4
+
+Frames without touching the game, for NVIDIA cards, and causes that blame the disk less often without a reason. The three ways to see frames
+were compared with MangoHud on a real game, one minute each: 8150, 8563 and 8548 frames, the same numbers as MangoHud's.
+
+- **`--frame-source kernel`**: frame times from the requests that NVIDIA's driver makes to the kernel. No probe, no library, nothing to prepare in
+  Steam. Shader compilation is not seen. It is new, and works with NVIDIA only. No vendor guarantees that an anti-cheat accepts it.
+- **Launcher**: the same choice of three. It also says when the game was never seen or its frames were missing, instead of "No stutters",
+  says when the game has closed, repeats a failed check, and remembers the choices for each game. The disclaimer has a new text and is asked again.
+- **Disk**: slow requests of other programs are named first only when a thread of the game waited for the disk. Before, writes in the background were
+  often blamed for a stutter that they had nothing to do with.
+- **Anti-cheat check**: a game looked at in the instant of its start could pass, when only its Steam number tells that it has VAC. Seen on Linux 7.4.
+  A Steam game moved elsewhere with a symbolic link passed too, and `--check-game` now looks beside the folder, as `--check-pid` did.
+- **Causes**: one that still goes on when the report is made is no longer lost. Short waits before the slow frame, and 1 ms of thermal throttling,
+  no longer exclude the GPU. With MangoHud, 5 to 10 ms without a CPU are no longer blamed on the GPU.
+- **Messages**: `--target-pid` of a process that is not there, or that ends, is said. A capture without any source of frames ends with an error. `-r` hides
+  names in messages about wrong options, as `--redact` does. A session file started with `--redact` refuses reports that are not redacted.
+- **`install.sh`** leaves no half file when it is interrupted.
+
 ## 0.16.2-linux.3
 
 Corrections for kernels other than the one the release was built on. Updating is recommended to everybody.

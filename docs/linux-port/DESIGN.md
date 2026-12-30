@@ -36,7 +36,7 @@ Three points of the starting decisions change, with evidence:
 
 | Category | Windows source | Linux source | Record fields | State |
 |---|---|---|---|---|
-| `DXGI` (1) | DXGI 42/43, 55/56 | uprobe + uretprobe on the driver's present, loader export, `eglSwapBuffers`, `glXSwapBuffers` | id 43, op 2; `duration_us` = return-to-return interval from `calculate_effective_present_duration`; `aux` 0; `dxgi_present` = sentinel `{0xFFFFFFFF, 0xFFFFFFFF}`; lane USER; then `on_dxgi_present` | Covered. Without probes: rows of the MangoHud log (2.8), same record with tid 0 and CPU 255 |
+| `DXGI` (1) | DXGI 42/43, 55/56 | uprobe + uretprobe on the driver's present, loader export, `eglSwapBuffers`, `glXSwapBuffers` | id 43, op 2; `duration_us` = return-to-return interval from `calculate_effective_present_duration`; `aux` 0; `dxgi_present` = sentinel `{0xFFFFFFFF, 0xFFFFFFFF}`; lane USER; then `on_dxgi_present` | Covered. Without probes: requests to the NVIDIA kernel driver (2.9), or rows of the MangoHud log (2.8), same record with tid 0 and CPU 255 |
 | `AUDIO` (2) | Audio GlitchDetection | `fexit/snd_pcm:snd_pcm_update_hw_ptr0`, return `-EPIPE` and state XRUN, playback only | id and `aux` 48 ("Device Starved"), flag `AUDIO_BUFFER_UNDERRUN`, `glitch_count` 1, pid = PCM owner (normally the sound server); then `on_audio_glitch` | Covered at ALSA level. Underruns inside the PipeWire graph are not visible |
 | `DPC` (3) | PerfInfo DPC | `tp_btf/softirq_entry`, `softirq_exit` | op 68; `routine_addr` = `aux` = token(softirq, vector) | Substituted |
 | `ISR` (4) | PerfInfo ISR | `tp_btf/irq_handler_entry`, `irq_handler_exit` | op 67; token(irq, number), name from `irqaction->name` | Covered. Local APIC timer and IPIs do not pass here |
@@ -102,7 +102,7 @@ most 0.6, so GPU-stall confidence would always be multiplied by 0.8, and state t
 `user_dwm_supported` and `user_vram_paging_supported`, true by default: only Linux sets them to false, and only
 then are the two providers left out of the average. Windows results do not change.
 
-A third field, `user_d3d12_supported`, is false when the frames come from the MangoHud log. Pipelines were never part of the
+A third field, `user_d3d12_supported`, is false when the frames come from the MangoHud log or from the kernel. Pipelines were never part of the
 average, so it changes no confidence: it makes `localize_report()` add a sentence to the two causes that are named by
 exclusion, and sets `environment.frame_source` in the JSON.
 
@@ -139,6 +139,17 @@ too quickly, or on behalf of a kworker, to be blamed on the game. Its size is un
 
 Kernel-side thresholds: softirq, hardirq, faults and memory stalls 20 us; I/O sleep 50 us; pipelines 100 us;
 scheduling and block I/O 1 ms.
+
+### 1.9 Requests of other processes
+
+The correlator scores a slow request without asking whose it is. On Linux the page cache is written back by kernel workers, with
+requests that last 100 to 1000 ms by design while nobody waits: on a real game they were the first cause of 13 reports of 78, at 0.80 to 0.85.
+So on Linux a request of another process may be the cause only if a thread of the target has an I/O sleep (`DISK`, id 1) that overlaps
+the slow frame and lasts at least half of it, or as long as the threshold of a slow request. Otherwise requests of others are left out when the game has its
+own; when it has none, the hypothesis comes last, at 0.30 at most, with a sentence that says why. Without the scheduler events nothing is known
+about waits, and the old rule holds. Replayed on the same capture, 6 of the 13 remain, all with such a wait.
+
+Not covered: a sleep that the kernel does not mark as I/O (`in_iowait`), such as a wait for a btrfs transaction.
 
 ## 2. Architecture
 
@@ -361,6 +372,25 @@ gamescope needs no library at all, since gamescope sends pid and frame time to i
 has one reader and few games run that way; worth a look for a later stage. A kernel hook on the `write` of the log would give the
 thread and an exact time, and adds a hook on every write of the system.
 
+### 2.9 Frames from the kernel
+
+`--frame-source kernel` attaches `fentry/drm_ioctl` (`present.bpf.c`) and compares the whole request number with `0x4018645d`,
+`DRM_NVIDIA_SEMSURF_EXPORT_TO_SYNCOBJ_POINT` with its size and direction. For explicit sync the user part of the driver makes it once per
+present. The argument is a pointer into the game and is not followed. Owner and target are checked as for the probes. If the
+program cannot attach, the capture ends with an error, since it has no other source.
+
+| Measured **[V]**, driver 620.85.02 | Requests |
+|---|---|
+| `vkcube`, Wayland and X11, FIFO and IMMEDIATE | 60 of 60, 180 of 180 |
+| `glxgears` | about one per frame |
+| `eglgears_wayland` | none |
+| Moon Sweepers (Unity, DXVK), against the MangoHud log and the probe | 10.3, 2026-12-30 |
+| a game made of this request alone, on `vgem` in the VM | `kernel_frames` |
+
+Unlike a row of MangoHud it names the thread, and unlike the probe it has no duration of the present itself. On DXVK the thread is `dxvk-submit`, the same that
+the probe sees. Limits: one series for all the windows of a process; no pipelines (1.6); a number that belongs to one driver. Not done: the
+same for amdgpu, i915 and xe, whose present passes no request of its own that has been identified **[N]**.
+
 ## 3. Reuse of the ETW handler logic
 
 | Piece | Where today | Plan |
@@ -520,7 +550,7 @@ New Linux tests live in `tests/linux/`. For each: the nearest existing test and 
 | `test_privileges_unit` | parsing of `SUDO_UID`, passwd lookup, environment allowlist, `/proc/self/status` check | `test_platform_linux.cpp` (core): extend it if the owner agrees |
 | `test_redaction_linux` | section 5, including text that must not change | `test_report_serialization_consistency.cpp`: check first whether it can take these cases |
 | `test_anticheat` | file names, manifests, folders, live processes with their environment, loaded modules, limits | `test_process_names_linux`: reads names below a fake `/proc`, without folders or real processes |
-| `test_mangohud_log` | lines, clock, a file that grows, backlog, wrong files, a stall that becomes a trigger, finding the log | `test_present_translator`: starts from events, here they are made from a file |
+| `test_mangohud_log` | lines, clock, a file that grows, backlog, wrong files, a stall that becomes a trigger, finding the log. The clock is that of the test | `test_present_translator`: starts from events, here they are made from a file |
 | `test_bpf_objects` | each object opens; ABI size; helper allowlist | none |
 | Fuzz | ELF, maps, vkprobe, MangoHud log and anti-cheat inputs, 60 s each under ASan | none |
 
@@ -564,6 +594,7 @@ All live, in the VM:
 | `faults` | One BPF object that cannot load, and all of them. Frames ring full. Disk full. Directory without write permission |
 | `anticheat` | File beside the game, AppID, folder unknown: all graphics code read every 50 ms, not one byte changes, exit codes 4 and 5. Module loaded after 2 s: `55`, `cc`, `55` and exit code 4. No target: exit code 2. With the guard taken out of the program the case fails **[V]** |
 | `no_probe` | Seven scenarios with a log in MangoHud's format: each frame inside its present, injected cause first, graphics code unchanged, helper never started. A game without a log |
+| `kernel_frames` | The request of 2.9 on a `vgem` device, by name and by PID: each frame inside its request, the next request number ignored, one report of the late frame. PID that does not exist, game that closes, program that cannot attach. Skipped where the kernel has no `vgem` |
 | `isolation` | game of another user, storm of renames |
 | `exports` | every output format, rotation, `--redact`, a directory name that is not UTF-8 |
 | `soak` | one minute in `ctest`, ten by hand |
@@ -622,7 +653,7 @@ stutter.
 4. **Memory, pipelines, audio, process.** Done. Remaining scenarios.
 5. **Reports.** Done. Wording, redaction, NDJSON, CSV, bundle. The session benchmark belongs to the GUI: the CLI has no path to it.
 6. **Hardening.** Done. Negative tests, fuzz, sanitizers, cost measurement, README.
-7. **Real PC**, with the user.
+7. **Real PC**, with the user. Self-check, three sources, launcher: done on 2026-12-30 (10.3). Cost and longer runs: open.
 
 ## 8. Risks and open questions
 
@@ -648,7 +679,7 @@ Risks:
 
 Decisions taken on the four open questions: a warning at every start was enough for anti-cheat at first, now such games are refused
 (2.7), and nothing hides the probe; `full` is the default tier on Linux; absent providers leave the average (1.6); the 32-bit helper is postponed, and
-the "no frames" notice names the case. Still open: which offline game to use for the final test.
+the "no frames" notice names the case. The game for the final test is Moon Sweepers (Unity, no network).
 
 ## 9. Evidence
 
@@ -779,6 +810,25 @@ as upstream has them (1000 and 500 us). To be measured on the real PC: how many 
   the moment it read the entry, so the request seemed to start after its end. With more writers: 11 such events in 8 rounds, all with
   duration 0; none in 8 rounds with a start time 10 s in the past, which the test now writes **[V]**. Real entries are written before the
   request is sent, so the program is unchanged.
+
+**A real game, 2026-12-30** **[V]**: Moon Sweepers (Unity, Direct3D 11 through DXVK) at 144 Hz, Linux 7.4.0, RTX 4070, driver 620.85.02, with MangoHud's log
+running all the time. One minute for each source, then probe and kernel together. No event lost.
+
+| Source | Frames | Rows of MangoHud in the same time | Intervals above 20 ms, both |
+|---|---|---|---|
+| probe | 8150 | 8150 | 107 |
+| kernel | 8563 | 8563 | 7 |
+| MangoHud log | 8548 | 8548 | 2 |
+| probe and kernel together | 7602 each | 7602 | 14 against 13 |
+
+Between probe and kernel the time of a frame differs by 0.06 ms (median), 1.8 ms at most. The game was stopped for 120 ms once in each phase
+(`SIGSTOP`): seen 5 times of 5, as 127 to 131 ms, but blamed on the GPU 4 times and on the disk once: a stopped thread looks like one that sleeps. Low frame rates were there
+with and without a capture. Cost was not measured.
+
+**A pause of 3.07 s** in the last phase, looked into because two captures were running. MangoHud wrote its row 6.95 ms after the previous frame; the
+driver got the present 3069.8 ms after it, and `dxvk-submit` slept in between, not marked as I/O. Pauses of 406 and 493 ms have the same
+shape. Other programs were writing to the same btrfs disk, with requests of up to 1.02 s. MangoHud writes its row inside the present, so the likely
+cause is that write, held up by the file system **[N]**.
 
 ### 10.4 Known gaps
 
