@@ -144,8 +144,9 @@ scheduling and block I/O 1 ms.
 
 The correlator scores a slow request without asking whose it is. On Linux the page cache is written back by kernel workers, with
 requests that last 100 to 1000 ms by design while nobody waits: on a real game they were the first cause of 13 reports of 78, at 0.80 to 0.85.
-So on Linux a request of another process may be the cause only if a thread of the target has an I/O sleep (`DISK`, id 1) that overlaps
-the slow frame and lasts at least half of it, or as long as the threshold of a slow request. Otherwise requests of others are left out when the game has its
+So on Linux a request of another process may be the cause only if the I/O sleeps (`DISK`, id 1) of one thread of the target add up,
+inside the slow frame, to at least half of it or to the threshold of a slow request (20 ms). The sum matters: asking for a single long sleep made
+`disk_busy` fail on GitHub, since a read from a busy disk is many sleeps of 10 to 15 ms with waits for a CPU between them. Otherwise requests of others are left out when the game has its
 own; when it has none, the hypothesis comes last, at 0.30 at most, with a sentence that says why. Without the scheduler events nothing is known
 about waits, and the old rule holds. Replayed on the same capture, 6 of the 13 remain, all with such a wait.
 

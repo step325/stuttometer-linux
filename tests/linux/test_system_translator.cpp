@@ -266,6 +266,22 @@ static void test_disk_of_other_processes() {
         STUTTO_ASSERT_MSG(first[0] == "disk_io_stall", first[0]);
     }
 
+    // A busy disk holds a thread up in pieces, with waits for a CPU between them: their sum counts, for each thread alone.
+    const auto wait_in_pieces = [](Fixture& f, uint32_t other_tid) {
+        write_back(f);
+        for (uint64_t i = 0; i < 4; ++i) {
+            stt_event piece = make_event(STT_KIND_SCHED_IN, TRIGGER_NS - 90 * MS + i * 20 * MS, 6 * MS);
+            piece.a = 6 * MS;
+            piece.flags = IO_WAIT;
+            if (i % 2 == 1) piece.tid = other_tid;
+            f.system.on_event(piece);
+        }
+        return causes(f)[0];
+    };
+    Fixture pieces, two_threads;
+    STUTTO_ASSERT(wait_in_pieces(pieces, RENDER_TID) == "disk_io_stall");
+    STUTTO_ASSERT(wait_in_pieces(two_threads, RENDER_TID + 1) == "gpu_pipeline_stall");
+
     Fixture unseen;  // without context switches nobody knows who waited: as before
     write_back(unseen);
     STUTTO_ASSERT(causes(unseen, {.duration_ms = 15.0, .sees_waits = false})[0] == "disk_io_stall");

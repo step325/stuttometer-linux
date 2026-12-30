@@ -46,7 +46,7 @@ bool is_within_slow_frame(double end_offset_ms, double duration_ms) noexcept {
 
 // Linux writes back in the background, for seconds and with long requests, while nobody waits. A request of
 // another process may be the cause only if a thread of the target stood still for storage during the slow
-// frame: for half of it, or for as long as a slow request. Windows has no such record and keeps its rule.
+// frame: for half of it in all, or for as long as a slow request. Windows has no such record and keeps its rule.
 bool can_blame_foreign_disk(const std::vector<EtwEventRecord>& snapshot, const TriggerInfo& trigger,
                             const ProviderContext& context, uint32_t disk_threshold_ms, uint64_t qpc_freq) {
 #if defined(_WIN32)
@@ -58,20 +58,23 @@ bool can_blame_foreign_disk(const std::vector<EtwEventRecord>& snapshot, const T
     return true;
 #else
     if (trigger.target_pid == 0 || !context.kernel_cswitch_active) return true;  // waits were not observed
-    const double enough_ms = trigger.duration_ms > 0.0
-        ? std::min(trigger.duration_ms / 2.0, static_cast<double>(disk_threshold_ms))
-        : 0.0;
-    return std::any_of(snapshot.begin(), snapshot.end(), [&](const EtwEventRecord& rec) {
+    // On a busy disk one read is many waits, with waits for a CPU between them: they are added up for each thread.
+    const double frame_ms = trigger.duration_ms > 0.0 ? trigger.duration_ms : 0.0;
+    const double enough_ms = std::min(frame_ms / 2.0, static_cast<double>(disk_threshold_ms));
+    std::unordered_map<uint32_t, double> waited_ms;
+    for (const EtwEventRecord& rec : snapshot) {
         if (static_cast<EventCategory>(rec.category) != EventCategory::DISK || rec.event_id != DISK_THREAD_WAIT_ID ||
             rec.pid != trigger.target_pid) {
-            return false;
+            continue;
         }
-        const double wait_ms = static_cast<double>(rec.duration_us) / 1000.0;
         const double end_ms = rec.qpc_timestamp >= trigger.trigger_timestamp_qpc
             ? qpc_delta_to_ms(rec.qpc_timestamp - trigger.trigger_timestamp_qpc, qpc_freq)
             : -qpc_delta_to_ms(trigger.trigger_timestamp_qpc - rec.qpc_timestamp, qpc_freq);
-        return wait_ms >= enough_ms && is_within_slow_frame(end_ms, trigger.duration_ms) && end_ms - wait_ms <= 0.0;
-    });
+        const double begin_ms = end_ms - static_cast<double>(rec.duration_us) / 1000.0;
+        const double inside_ms = std::min(end_ms, 0.0) - std::max(begin_ms, -frame_ms);
+        if (inside_ms >= 0.0 && (waited_ms[rec.tid] += inside_ms) >= enough_ms) return true;
+    }
+    return false;
 #endif
 }
 
