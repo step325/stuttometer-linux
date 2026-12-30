@@ -35,6 +35,7 @@ public:
     std::atomic<bool> running{false};
     std::atomic<bool> user_active{false};
     std::atomic<bool> kernel_active{false};
+    std::atomic<uint64_t> close_until_ns{0};  // a snapshot up to here is about to be taken; 0: none
     uint32_t user_error{0};  // written by start() only
     uint32_t kernel_error{0};
     ProviderStatus providers{};
@@ -52,6 +53,8 @@ public:
     std::unique_ptr<Supervisor> supervisor;
 
 private:
+    uint64_t next_eviction_ns_{0};  // frames consumer thread only
+
     static void on_frame_event(void* self, const stt_event& event) noexcept;
     static void on_frames_drained(void* self, uint64_t watermark_ns) noexcept;
     static void on_system_event(void* self, const stt_event& event) noexcept;

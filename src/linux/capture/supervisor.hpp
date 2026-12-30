@@ -11,28 +11,31 @@
 #include "linux/capture/address_queue.hpp"
 #include "linux/capture/bpf_programs.hpp"
 #include "linux/capture/event_sink.hpp"
+#include "linux/capture/present_translator.hpp"
 #include "linux/capture/sampler.hpp"
 #include "linux/capture/target_binder.hpp"
 #include "linux/capture/wake_event.hpp"
 #include "linux/mangohud/log_finder.hpp"
 #include "linux/mangohud/log_reader.hpp"
+#include "stuttometer/linux/frame_source.hpp"
 #include "stuttometer/trigger_engine.hpp"
 
 namespace stuttometer::linux_port {
 
 struct SupervisorOptions {
-    MangoHudLogReader* log{nullptr};  // when set, frames come from here and no probe is ever placed
+    MangoHudLogReader* log{nullptr};  // set exactly when the source is the log
     bool probe_pipelines{true};
     bool sample_swap{true};
     bool sample_thermal{true};
     std::string target_name{};  // reported by the kernel as soon as it starts
     bool redact{false};         // no process ids in messages
+    FrameSource source{FrameSource::PROBE};  // only PROBE ever places one
 };
 
 class Supervisor {
 public:
     Supervisor(BpfPrograms& programs, const TriggerEngine& engine, const EventSink& sink,
-               const std::atomic<uint64_t>& present_count, const SupervisorOptions& options);
+               const PresentTranslator& frames, const SupervisorOptions& options);
     ~Supervisor() { stop(); }
     Supervisor(const Supervisor&) = delete;
     Supervisor& operator=(const Supervisor&) = delete;
@@ -52,9 +55,12 @@ private:
 
     void run() noexcept;
     void step();
+    bool uses_probes() const noexcept { return options_.source == FrameSource::PROBE; }
     std::string target_label() const;
     void follow_target(uint64_t now_ns);
     void bind_target(uint32_t pid, uint64_t now_ns);
+    bool leave_ended_target();
+    bool has_seen_frames() const noexcept;
     void place_probes(uint64_t now_ns);
     void query_drivers();
     bool check_guard(uint64_t now_ns);
@@ -63,12 +69,13 @@ private:
     void report_ready();
     void sample_counters(uint64_t now_ns);
     void report_silence(uint64_t now_ns);
+    void explain_missing_probe_frames() const;
     void apply_filter(uint32_t tgid) noexcept;
 
     BpfPrograms& programs_;
     const TriggerEngine& engine_;
     const EventSink sink_;
-    const std::atomic<uint64_t>& present_count_;
+    const PresentTranslator& frames_;
     const SupervisorOptions options_;
 
     WakeEvent wake_;
@@ -93,6 +100,8 @@ private:
     bool drivers_queried_{false};
     bool silence_reported_{false};
     bool ready_reported_{false};
+    bool has_target_ended_{false};
+    uint32_t filter_generation_{0};
 
     std::thread thread_;
 };

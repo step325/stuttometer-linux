@@ -99,6 +99,27 @@ private slots:
         QCOMPARE(QFile::permissions(dir_->path() + "/stuttometer-logs") & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
     }
 
+    void captures_from_the_kernel() {
+        open(true);
+        select("Beta Arena");  // also for a game whose probe is blocked
+        find<QRadioButton>(*window_, "mode_kernel")->click();
+        QVERIFY(!find<QWidget>(*window_, "mangohud_steps")->isVisible());
+        save_image(*window_, "5-from-the-kernel");
+        click(*window_, "start_capture");
+        QTRY_COMPARE(label(*window_, "capture_title"), say(text::STATE_RUNNING));
+        QVERIFY(read_file(dir_->path() + "/log").contains("--frame-source=kernel\n"));
+        QVERIFY(!QFile::exists(dir_->path() + "/stuttometer-logs"));  // only MangoHud needs it
+    }
+
+    void the_kernel_needs_the_nvidia_driver() {
+        has_nvidia_driver_ = false;
+        open(true);
+        select("Beta Arena");
+        auto* kernel = find<QRadioButton>(*window_, "mode_kernel");
+        QTest::mouseClick(kernel, Qt::LeftButton);
+        QVERIFY(!kernel->isEnabled() && !kernel->isChecked() && find<QRadioButton>(*window_, "mode_mangohud")->isChecked());
+    }
+
     void a_capture_that_finds_an_anticheat_blocks_the_probe() {
         qputenv("FAKE_CAPTURE", "exit 4");
         open(true);

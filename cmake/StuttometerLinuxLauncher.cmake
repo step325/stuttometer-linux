@@ -14,6 +14,7 @@ add_library(stuttometer_launcher STATIC
   src/linux/launcher/capture_options.cpp
   src/linux/launcher/capture_page.cpp
   src/linux/launcher/capture_process.cpp
+  src/linux/launcher/capture_messages.cpp
   src/linux/launcher/capture_texts.cpp
   src/linux/launcher/disclaimer_page.cpp
   src/linux/launcher/disclaimer_record.cpp
@@ -70,7 +71,8 @@ endforeach()
 
 foreach(_stutto_test test_launcher_files test_launcher_command test_launcher_guards test_launcher_process
                      test_launcher_answers test_launcher_window test_launcher_flow test_launcher_real
-                     test_launcher_trace test_launcher_layout test_launcher_terminal)
+                     test_launcher_trace test_launcher_layout test_launcher_terminal
+                     test_launcher_messages)
   add_executable(${_stutto_test} tests/linux/launcher/${_stutto_test}.cpp tests/linux/launcher/window_fixture.hpp)
   target_link_libraries(${_stutto_test} PRIVATE stuttometer_launcher Qt6::Test)
   target_compile_definitions(${_stutto_test} PRIVATE

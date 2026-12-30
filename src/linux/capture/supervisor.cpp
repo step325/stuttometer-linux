@@ -36,10 +36,10 @@ ProbeGuard make_guard(const std::atomic<bool>& cancel) {
 } // namespace
 
 Supervisor::Supervisor(BpfPrograms& programs, const TriggerEngine& engine, const EventSink& sink,
-                       const std::atomic<uint64_t>& present_count, const SupervisorOptions& options)
-    : programs_(programs), engine_(engine), sink_(sink), present_count_(present_count), options_(options),
-      binder_(getuid(), options.probe_pipelines, options.log ? TargetBinder::AttachCall{} : make_attach(programs),
-              options.log ? ProbeGuard{} : make_guard(stop_requested_)) {
+                       const PresentTranslator& frames, const SupervisorOptions& options)
+    : programs_(programs), engine_(engine), sink_(sink), frames_(frames), options_(options),
+      binder_(getuid(), options.probe_pipelines, options.source == FrameSource::PROBE ? make_attach(programs) : TargetBinder::AttachCall{},
+              options.source == FrameSource::PROBE ? make_guard(stop_requested_) : ProbeGuard{}) {
     // An empty filter means "every process": close it before the caller attaches anything.
     apply_filter(NO_PROCESS);
 }
@@ -81,10 +81,13 @@ void Supervisor::step() {
     const uint64_t now_ns = get_current_qpc();
     follow_target(now_ns);
     if (refusal_exit_code() != 0) return;  // the main loop is about to end the capture
-    if (options_.log != nullptr) {
+    if (leave_ended_target()) return;
+    if (uses_probes()) {
+        place_probes(now_ns);
+    } else if (options_.log != nullptr) {
         follow_log(now_ns);
     } else {
-        place_probes(now_ns);
+        report_ready();
     }
     report_silence(now_ns);
     sample_counters(now_ns);
@@ -93,6 +96,7 @@ void Supervisor::step() {
 void Supervisor::apply_filter(uint32_t tgid) noexcept {
     stt_config config = make_filter(tgid);
     set_wanted_name(config, options_.target_name);
+    config.generation = ++filter_generation_;
     programs_.write_config(config);
 }
 
@@ -119,15 +123,21 @@ void Supervisor::bind_target(uint32_t pid, uint64_t now_ns) {
     next_scan_ns_ = next_check_ns_ = doubt_ns_ = 0;
     silence_reported_ = false;
     ready_reported_ = false;
+    has_target_ended_ = false;
     log_id_ = {};
     if (options_.log != nullptr) options_.log->follow(0, UniqueFd());
-    presents_at_bind_ = present_count_.load(std::memory_order_relaxed);
+    presents_at_bind_ = frames_.present_count().load(std::memory_order_acquire);
     const BindResult result = binder_.bind(pid);
     apply_filter(result == BindResult::BOUND ? pid : NO_PROCESS);
     if (result == BindResult::FOREIGN_USER) {
         silence_reported_ = true;
         std::cerr << "error: [STUTTOMETER] The target, " << target_label()
                   << ", belongs to another user and is not observed. Start stuttometer as that user.\n";
+        has_target_ended_ = true;  // nothing to follow, and already said
+    } else if (result == BindResult::GONE && options_.target_name.empty()) {
+        std::cerr << "error: [STUTTOMETER] There is no " << target_label()
+                  << " to observe. Stop this capture and start it with the process id of the game, or with its name.\n";
+        has_target_ended_ = true;
     }
 }
 

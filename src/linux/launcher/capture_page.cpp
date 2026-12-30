@@ -66,8 +66,10 @@ QWidget* CapturePage::make_foot() {
     return foot;
 }
 
-void CapturePage::begin(const QString& description) {
+void CapturePage::begin(const QString& description, bool is_process) {
     description_ = description;
+    is_process_ = is_process;
+    messages_.clear();
     line_->clear();
     stutters_->begin();
     output_->clear();
@@ -78,7 +80,8 @@ void CapturePage::begin(const QString& description) {
 void CapturePage::show_state(CaptureState state) {
     if (state == CaptureState::ENDED) return;  // show_end() knows how
     const CaptureText text = text_of(state);
-    band_->show_sign(Sign::PLAIN, say(text.title), description_ + ". " + say(text.detail));
+    const char* const detail = is_process_ && state == CaptureState::RUNNING ? text::STATE_RUNNING_PROCESS_DETAIL : text.detail;
+    band_->show_sign(Sign::PLAIN, say(text.title), description_ + ". " + say(detail));
     stutters_->setVisible(state != CaptureState::STARTING);
     stutters_->set_running(state == CaptureState::RUNNING);
     line_block_->hide();
@@ -102,7 +105,8 @@ void CapturePage::show_end(CaptureEnd end, const QString& terminal_line) {
     line_block_->setVisible(!terminal_line.isEmpty());
     stutters_->set_running(false);
     stutters_->setVisible(stutters_->total() > 0 || end == CaptureEnd::NORMAL);
-    if (end != CaptureEnd::NORMAL) shows_messages_->setChecked(true);
+    const bool saw_the_game = messages_.sight() == FrameSight::WATCHING || stutters_->total() > 0;
+    if (end != CaptureEnd::NORMAL || !saw_the_game) shows_messages_->setChecked(true);
     force_->hide();
     stop_->hide();
     back_->show();
@@ -114,6 +118,13 @@ void CapturePage::add_output(const QString& text) {
     end.movePosition(QTextCursor::End);
     end.insertText(text);
     output_->ensureCursorVisible();
+
+    const FrameSight before = messages_.sight();
+    const bool had_ended = messages_.has_target_ended();
+    messages_.add(text);
+    stutters_->set_sight(messages_.sight());
+    if (messages_.sight() == FrameSight::DOUBT && before != FrameSight::DOUBT) shows_messages_->setChecked(true);
+    if (messages_.has_target_ended() && !had_ended) band_->set_detail(say(text::STATE_TARGET_ENDED));
 }
 
 } // namespace stuttometer::launcher

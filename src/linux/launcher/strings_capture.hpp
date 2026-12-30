@@ -17,11 +17,14 @@ inline constexpr char REFUSED_LOG_FOLDER[] = "MangoHud needs the folder ~/stutto
 
 // State
 inline constexpr char CAPTURE_WITH_PROBE[] = "%1, with the probe";
+inline constexpr char CAPTURE_WITH_KERNEL[] = "%1, from the kernel";
 inline constexpr char CAPTURE_WITH_MANGOHUD[] = "%1, with MangoHud";
 inline constexpr char STATE_STARTING[] = "Waiting for your password";
 inline constexpr char STATE_STARTING_DETAIL[] = "Your system asks for it. This window never sees the password.";
 inline constexpr char STATE_RUNNING[] = "Capture running";
 inline constexpr char STATE_RUNNING_DETAIL[] = "Play as usual. If the game is not running, start it now.";
+inline constexpr char STATE_RUNNING_PROCESS_DETAIL[] = "Play as usual. If you close the game, this capture cannot follow it when it starts again.";
+inline constexpr char STATE_TARGET_ENDED[] = "The game has closed. Stop this capture, and start a new one when the game runs again.";
 inline constexpr char STATE_STOPPING[] = "Stopping the capture";
 inline constexpr char STATE_STOPPING_DETAIL[] = "The last report is saved first.";
 inline constexpr char STATE_STOP_SLOW[] = "This takes longer than usual. You can wait, or force it to stop and maybe lose the last report.";
@@ -39,11 +42,11 @@ inline constexpr char END_SYSTEM[] = "The capture did not start: your system lac
 inline constexpr char END_SYSTEM_DETAIL[] = "The program messages below say what.";
 inline constexpr char END_ANTI_CHEAT[] = "Capture stopped: this game has an anti-cheat";
 inline constexpr char END_ANTI_CHEAT_DETAIL[] =
-    "No probe is left in the game. From now on the probe is blocked for this game. You can capture with MangoHud.";
+    "No probe is left in the game. From now on the probe is blocked for this game. You can capture without it.";
 inline constexpr char END_UNDETERMINED[] = "Capture stopped: this game could not be checked";
 inline constexpr char END_UNDETERMINED_DETAIL[] =
     "It may have an anti-cheat. No probe is left in the game, and from now on the probe is blocked. "
-    "You can capture with MangoHud.";
+    "You can capture without it.";
 inline constexpr char END_DISMISSED[] = "The capture did not start: the password window was closed";
 inline constexpr char END_NOT_AUTHORIZED[] = "The capture did not start: your system refused permission";
 inline constexpr char END_STARTER_MISSING[] = "The capture did not start: pkexec is not installed";
@@ -55,6 +58,9 @@ inline constexpr char COPY_COMMAND[] = "Copy command";
 // Stutters
 inline constexpr char NO_STUTTERS[] = "No stutters so far";
 inline constexpr char NO_STUTTERS_AT_END[] = "No stutters in this capture";
+inline constexpr char NO_FRAMES[] = "Frames of the game are missing: read the messages below";
+inline constexpr char NO_GAME_AT_END[] = "The game was not seen in this capture";
+inline constexpr char NO_FRAMES_AT_END[] = "No stutters recorded, but frames may be missing";
 inline constexpr char LEADING_CAUSE[] = "%1: %2 of %3 stutters";
 inline constexpr char TRACE_NAME[] = "Stutters over time, one line for each cause";
 inline constexpr char SPIKE_TIP[] = "%1: the frame took %2";

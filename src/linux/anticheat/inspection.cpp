@@ -39,6 +39,24 @@ std::optional<std::string> scan_game_folder(Inspector& inspector, const GameFold
     return std::nullopt;
 }
 
+std::string_view home_folder() noexcept {
+    const char* const home = std::getenv("HOME");
+    return home != nullptr ? home : "";
+}
+
+// The game folder as the Steam library names it, when it was moved elsewhere and linked back: its real path
+// says nothing of Steam. Empty for any other folder.
+std::string linked_steam_root(const std::string& folder, const fs::path& real) {
+    std::error_code error;
+    const fs::path named = fs::absolute(folder, error);
+    std::string root = error ? std::string() : steam_game_root(named.native());
+    if (root.empty()) return root;
+    const fs::path target = fs::canonical(root, error);
+    // A path with ".." may only pass by there.
+    const bool is_inside = !error && std::mismatch(target.begin(), target.end(), real.begin(), real.end()).first == target.end();
+    return is_inside ? root : std::string();
+}
+
 } // namespace
 
 GameInspection inspect_game_folder(const std::string& folder, const InspectionLimits& limits) {
@@ -50,12 +68,16 @@ GameInspection inspect_game_folder(const std::string& folder, const InspectionLi
         return inspector.finish({});
     }
     std::string root = steam_game_root(real.native());
-    if (root.empty()) {
-        root = real.native();
-    } else {
-        inspector.add_steam_app_ids(root);
+    if (!root.empty()) inspector.add_steam_app_ids(root);
+    const std::string linked = linked_steam_root(folder, real);
+    if (!linked.empty() && linked != root) {
+        inspector.add_steam_app_ids(linked);
+        if (root.empty()) root = fs::canonical(linked, error).native();
     }
+    const bool is_steam_game = !root.empty();
+    if (root.empty()) root = real.native();
     if (inspector.scan_tree(root) != Scan::DONE) inspector.give_up("its folder cannot be read");
+    if (!is_steam_game) scan_ancestors(inspector, {}, root, home_folder());
     return inspector.finish(std::move(root));
 }
 
@@ -69,8 +91,7 @@ GameInspection inspect_game_process(uint32_t pid, const InspectionLimits& limits
     inspector.add_modules(facts.mapped_files);
     if (facts.steam_app_id) inspector.add_app_id(*facts.steam_app_id);
 
-    const char* const home = std::getenv("HOME");
-    const std::string_view home_dir = home != nullptr ? home : "";
+    const std::string_view home_dir = home_folder();
     std::vector<GameFolder> folders = find_game_folders(facts, home_dir);
     if (folders.size() > MAX_FOLDERS) {
         folders.resize(MAX_FOLDERS);
@@ -83,6 +104,10 @@ GameInspection inspect_game_process(uint32_t pid, const InspectionLimits& limits
         if (game_dir.empty()) game_dir = folder.path;
         // The list of games is read where the folder was: the path alone may name another place out here.
         if (folder.is_steam_root) inspector.add_steam_app_ids(*prefix + folder.path);
+    }
+    // A game that lies directly in the home folder: the folders beside it are not all its own, their names still count.
+    if (folders.empty() && !home_dir.empty() && fs::path(facts.executable).parent_path() == fs::path(home_dir)) {
+        inspector.scan_names(std::string(home_dir));
     }
     // A program of the system has no game folder. For anything else a missing folder is a doubt.
     if (game_dir.empty() && (is_windows_game(facts) || !folders.empty())) {

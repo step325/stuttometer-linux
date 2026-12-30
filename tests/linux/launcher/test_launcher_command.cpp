@@ -132,10 +132,12 @@ private slots:
         QVERIFY(command.arguments.isEmpty());
 
         // Without a probe the same game is fine, and the command says so.
-        request.mode = FrameMode::MANGOHUD;
-        const CaptureCommand without = build_capture_command(request);
-        QCOMPARE(int(without.refusal), int(CommandRefusal::NONE));
-        QVERIFY(without.arguments.contains("--frame-source=mangohud") && !without.arguments.join(' ').contains("probe"));
+        for (const auto& [mode, option] : {std::pair(FrameMode::MANGOHUD, "--frame-source=mangohud"), std::pair(FrameMode::KERNEL, "--frame-source=kernel")}) {
+            request.mode = mode;
+            const CaptureCommand without = build_capture_command(request);
+            QCOMPARE(int(without.refusal), int(CommandRefusal::NONE));
+            QVERIFY(without.arguments.contains(option) && !without.arguments.join(' ').contains("probe"));
+        }
     }
 
     void refuses_bad_values() {

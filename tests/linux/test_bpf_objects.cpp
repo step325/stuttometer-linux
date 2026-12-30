@@ -34,6 +34,7 @@ static const std::map<std::string, std::set<std::string>> EXPECTED_PROGRAMS{
     {"frames", {"present_enter", "present_leave", "pipeline_enter", "pipeline_leave", "proc_addr_enter", "proc_addr_leave"}},
     {"process", {"on_exec", "on_rename", "on_exit"}},
     {"audio", {"on_pcm_xrun"}},
+    {"present", {"on_drm_ioctl"}},
     {"sched", {"on_sched_switch", "on_sched_wakeup", "on_thread_exit"}},
     {"irq", {"on_softirq_entry", "on_softirq_exit", "on_hardirq_entry", "on_hardirq_exit"}},
     {"block", {"on_io_start", "on_rq_issue", "on_rq_merge", "on_rq_complete"}},
@@ -84,7 +85,7 @@ static void test_objects() {
             check_program(program, used);
         }
         STUTTO_ASSERT_MSG(names == expected, file);
-        if (file == "frames" || file == "process" || file == "memory") check_owner_constant(object, file);
+        if (file == "frames" || file == "process" || file == "memory" || file == "present") check_owner_constant(object, file);
         for (const char* shared : {"stt_cfg", "stt_counters"}) {
             // The irq object needs both, the audio and process objects have no use for the filter.
             const bpf_map* map = bpf_object__find_map_by_name(object, shared);

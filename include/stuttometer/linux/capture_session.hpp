@@ -37,6 +37,10 @@ public:
     void stop_kernel_session() noexcept;  // system ring
     void flush_buffers() noexcept;
 
+    // Before a snapshot up to until_qpc: what is still going on then gets its record too, a little later.
+    void close_open_episodes(uint64_t until_qpc) noexcept;
+    bool has_open_request() const noexcept;
+
     // Everything that completed before this time has reached the flight recorder.
     uint64_t last_processed_qpc() const noexcept;
 

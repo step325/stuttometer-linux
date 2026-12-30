@@ -16,10 +16,13 @@ QString mangohud_launch_options() {
 
 QString mangohud_log_folder(const QString& home) { return home + "/stuttometer-logs"; }
 
-ModeChooser::ModeChooser(QWidget* parent)
-    : QWidget(parent), probe_(new QRadioButton(say(text::MODE_PROBE))), mangohud_(new QRadioButton(say(text::MODE_MANGOHUD))),
+ModeChooser::ModeChooser(bool has_nvidia_driver, QWidget* parent)
+    : QWidget(parent), probe_(new QRadioButton(say(text::MODE_PROBE))), kernel_(new QRadioButton(say(text::MODE_KERNEL))),
+      mangohud_(new QRadioButton(say(text::MODE_MANGOHUD))),
       probe_detail_(make_label({}, TextRole::HINT, "mode_probe_detail")), steps_(make_steps()) {
     probe_->setObjectName(QStringLiteral("mode_probe"));
+    kernel_->setObjectName(QStringLiteral("mode_kernel"));
+    kernel_->setEnabled(has_nvidia_driver);
     mangohud_->setObjectName(QStringLiteral("mode_mangohud"));
     auto* right = new QWidget;  // as wide as the page: a bare layout would be as wide as its radio buttons
     auto* choices = new QVBoxLayout(right);
@@ -27,6 +30,10 @@ ModeChooser::ModeChooser(QWidget* parent)
     choices->setSpacing(2);
     choices->addWidget(probe_);
     choices->addLayout(under_the_text_of(probe_, probe_detail_));
+    choices->addSpacing(measure::NEAR);
+    choices->addWidget(kernel_);
+    const char* const kernel_detail = has_nvidia_driver ? text::MODE_KERNEL_DETAIL : text::MODE_KERNEL_MISSING;
+    choices->addLayout(under_the_text_of(kernel_, make_label(say(kernel_detail), TextRole::HINT)));
     choices->addSpacing(measure::NEAR);
     choices->addWidget(mangohud_);
     choices->addLayout(under_the_text_of(mangohud_, make_label(say(text::MODE_MANGOHUD_DETAIL), TextRole::HINT)));
@@ -36,6 +43,9 @@ ModeChooser::ModeChooser(QWidget* parent)
     grid->addWidget(right, 0, 1);
     setLayout(grid);
     connect(mangohud_, &QRadioButton::toggled, steps_, &QWidget::setVisible);
+    for (const FrameMode mode : {FrameMode::PROBE, FrameMode::KERNEL, FrameMode::MANGOHUD}) {
+        connect(button_of(mode), &QRadioButton::clicked, this, [this, mode] { emit chosen_by_user(mode); });
+    }
     set_verdict({});
 }
 
@@ -64,6 +74,22 @@ void ModeChooser::set_verdict(const GameVerdict& verdict) {
     steps_->setVisible(mangohud_->isChecked() && !is_waiting);
 }
 
-FrameMode ModeChooser::mode() const { return probe_->isChecked() ? FrameMode::PROBE : FrameMode::MANGOHUD; }
+void ModeChooser::choose(FrameMode mode) {
+    if (button_of(mode)->isEnabled()) button_of(mode)->setChecked(true);
+}
+
+QRadioButton* ModeChooser::button_of(FrameMode mode) const {
+    switch (mode) {
+        case FrameMode::PROBE: return probe_;
+        case FrameMode::KERNEL: return kernel_;
+        case FrameMode::MANGOHUD: break;
+    }
+    return mangohud_;
+}
+
+FrameMode ModeChooser::mode() const {
+    if (probe_->isChecked()) return FrameMode::PROBE;
+    return kernel_->isChecked() ? FrameMode::KERNEL : FrameMode::MANGOHUD;
+}
 
 } // namespace stuttometer::launcher

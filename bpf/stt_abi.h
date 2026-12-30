@@ -40,6 +40,7 @@ enum stt_api {
 	STT_API_VK_GRAPHICS_PIPELINE = 4,
 	STT_API_VK_COMPUTE_PIPELINE = 5,
 	STT_API_VK_GET_PROC_ADDR = 6,
+	STT_API_KERNEL_PRESENT = 7, /* seen at the graphics driver's kernel side: no swapchain, no result */
 };
 
 /* Uprobe attach cookie: stt_api in the low byte plus these bits. */
@@ -85,7 +86,7 @@ struct stt_config {
 	/* While waiting for a game: the start of its name, lower case. */
 	char wanted_name[STT_NAME_LEN];
 	__u32 wanted_length; /* 0 = no name to wait for, below STT_NAME_LEN */
-	__u32 reserved;
+	__u32 generation; /* changes with every new filter */
 };
 
 /* Per-CPU counters, summed by user space. */

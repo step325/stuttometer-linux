@@ -40,6 +40,14 @@ bool is_helper(const QString& name) {
     return name.contains(HELPERS);
 }
 
+// Never the game, even when the game is called Crash or Setup something.
+bool is_surely_helper(const QString& name) {
+    static const QRegularExpression HELPERS = pattern(
+        "crash_?-?(report|handler|pad|sender|dump|client)|^unins|redist|^dxsetup|^dotnet|^setup\\.|^install(er)?\\.|webengine|cefprocess|"
+        "subprocess|createdump|ffmpeg|^7z|report(er|client)");
+    return name.contains(HELPERS);
+}
+
 // Steam marks many data files as executable: names decide first, since opening each one takes too long.
 bool is_program(const QFileInfo& file) {
     const QString suffix = file.suffix().toLower();
@@ -84,8 +92,10 @@ std::vector<Candidate> collect(const QString& root, const QString& game_name) {
                 const QFileInfo item = items.nextFileInfo();
                 if (item.isDir()) {
                     below += item.filePath();
-                } else if (is_program(item) && !is_helper(item.fileName()) && clean_line(item.fileName()) == item.fileName()) {
-                    found.push_back(describe(item, depth, game_name));
+                } else if (is_program(item) && clean_line(item.fileName()) == item.fileName()) {
+                    const Candidate program = describe(item, depth, game_name);
+                    const bool is_left_out = program.resembles_game ? is_surely_helper(program.name) : is_helper(program.name);
+                    if (!is_left_out) found.push_back(program);
                 }
             }
         }

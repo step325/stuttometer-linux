@@ -9,7 +9,9 @@
 #include <chrono>
 #include <cstring>
 #include <ctime>
+#include <fstream>
 #include <iomanip>
+#include <iostream>
 #include <sstream>
 #include <system_error>
 #ifdef _WIN32
@@ -43,6 +45,16 @@ std::string format_utc_filename_stamp() {
     std::ostringstream oss;
     oss << std::put_time(&utc_tm, "%Y%m%d_%H%M%S");
     return oss.str();
+}
+
+// Whoever shares a file trusts its first line.
+bool has_redacted_header(const std::filesystem::path& file_path) {
+    std::ifstream file(file_path, std::ios::in | std::ios::binary);
+    std::string line;
+    if (!std::getline(file, line)) return false;
+    const nlohmann::json header = nlohmann::json::parse(line, nullptr, false);
+    return header.is_object() && header.value("type", nlohmann::json()) == "header" &&
+           header.value("redacted", nlohmann::json()) == true;
 }
 
 bool is_path_key(const std::string& key) {
@@ -180,6 +192,11 @@ bool SessionBundleWriter::open(
         const auto sz = std::filesystem::file_size(file_path, ec);
         if (!ec && sz > 0) {
             needs_header = false;
+            if (!redact && has_redacted_header(file_path)) {
+                std::cerr << "error: [STUTTOMETER] The session file says that it is redacted, and this session is not: "
+                             "use --redact again, or another file.\n";
+                return false;
+            }
             std::ifstream check(file_path, std::ios::in | std::ios::binary);
             if (check.is_open()) {
                 check.seekg(-1, std::ios::end);

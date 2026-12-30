@@ -6,6 +6,7 @@
 #include <QPushButton>
 #include <QWidget>
 
+#include "linux/launcher/capture_messages.hpp"
 #include "linux/launcher/capture_texts.hpp"
 #include "linux/launcher/sign_band.hpp"
 #include "linux/launcher/stutter_panel.hpp"
@@ -19,7 +20,7 @@ class CapturePage : public QWidget {
 public:
     explicit CapturePage(QWidget* parent = nullptr);
 
-    void begin(const QString& description);
+    void begin(const QString& description, bool is_process);  // is_process: chosen among the running programs
     void show_state(CaptureState state);
     void show_slow_stop();
     // terminal_line: for an end that leaves the terminal as a way; empty when the program must not be started.
@@ -46,6 +47,8 @@ private:
     QCheckBox* shows_messages_;
     QPlainTextEdit* output_;
     QString description_;
+    CaptureMessages messages_;
+    bool is_process_{false};
 };
 
 } // namespace stuttometer::launcher

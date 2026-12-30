@@ -14,6 +14,7 @@
 #include "frames.skel.h"
 #include "irq.skel.h"
 #include "memory.skel.h"
+#include "present.skel.h"
 #include "process.skel.h"
 #include "sched.skel.h"
 
@@ -34,6 +35,7 @@ constexpr std::array<EmbeddedObject, SUBSYSTEM_COUNT> OBJECTS{{
     {"irq", stt_irq::elf_bytes},
     {"block", stt_block::elf_bytes},
     {"memory", stt_memory::elf_bytes},
+    {"present", stt_present::elf_bytes},
 }};
 
 std::unique_ptr<BpfPrograms> g_instance;
@@ -64,6 +66,7 @@ const char* program_prefix(stt_api api) noexcept {
         case STT_API_VK_GRAPHICS_PIPELINE:
         case STT_API_VK_COMPUTE_PIPELINE: return "pipeline";
         case STT_API_VK_GET_PROC_ADDR: return "proc_addr";
+        case STT_API_KERNEL_PRESENT:  // not a function of the game
         case STT_API_NONE: break;
     }
     return nullptr;

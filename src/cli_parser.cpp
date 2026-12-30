@@ -825,6 +825,9 @@ CliParseResult parse_cli_args(int argc, const char* const* argv, CliConfig& out_
         err << "[STUTTOMETER] Warning: Both --session-file and --output-dir --auto-save-mode session_bundle are set; "
             << "--session-file takes precedence and no bundle will be created in --output-dir.\n";
     }
+    if (auto_save_mode == "session_bundle" && output_dir.empty() && session_file.empty()) {
+        err << "[STUTTOMETER] Warning: --auto-save-mode session_bundle saves nothing without --output-dir.\n";
+    }
     if (!dump_events_path.empty() && (redact || redact_addresses)) {
         err << platform_text("[STUTTOMETER] Warning: --dump-events writes raw unredacted ETW event records; ")
             << "--redact and --redact-addresses do not apply to NDJSON event dumps.\n";

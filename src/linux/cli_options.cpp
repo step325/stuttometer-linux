@@ -41,8 +41,10 @@ void set_refresh_rate(double hz) {
 }
 
 void set_frame_source(const std::string& name) {
-    if (name != "probe" && name != "mangohud") throw CLI::ValidationError("--frame-source", "must be probe or mangohud");
-    select_frame_source(name == "probe" ? FrameSource::PROBE : FrameSource::MANGOHUD_LOG);
+    if (name == "probe") return select_frame_source(FrameSource::PROBE);
+    if (name == "kernel") return select_frame_source(FrameSource::KERNEL);
+    if (name == "mangohud") return select_frame_source(FrameSource::MANGOHUD_LOG);
+    throw CLI::ValidationError("--frame-source", "must be probe, kernel or mangohud");
 }
 
 // Handled before this parser runs, when they come first. Here they are listed for --help.
@@ -58,9 +60,10 @@ void list_check_commands(CLI::App& app) {
                           "Print the disclaimer, then exit")->group("Anti-cheat");
     app.add_option_function<std::string>("--frame-source", set_frame_source,
                                          "Where frame times come from. probe: a probe in the graphics driver, refused for games "
-                                         "with a known anti-cheat. mangohud: the log of MangoHud, without touching the game, "
-                                         "but without shader compilation (default: probe)")
-        ->type_name("probe|mangohud")
+                                         "with a known anti-cheat. kernel: requests to the graphics driver, without touching the "
+                                         "game, NVIDIA only. mangohud: the log of MangoHud, a library in the game. Only probe "
+                                         "sees shader compilation (default: probe)")
+        ->type_name("probe|kernel|mangohud")
         ->group("Anti-cheat");
 }
 

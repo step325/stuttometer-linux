@@ -16,6 +16,7 @@ struct LauncherSettings {
     Programs programs;
     QString home;
     QString settings_file;
+    bool has_nvidia_driver{false};
 
     static LauncherSettings for_this_user(const QString& launcher_file);
 };

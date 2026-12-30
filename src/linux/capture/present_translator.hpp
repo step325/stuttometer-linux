@@ -22,6 +22,7 @@ public:
 
     // Successful presents seen so far; read by the supervisor for the "no frames" notice.
     const std::atomic<uint64_t>& present_count() const noexcept { return present_count_; }
+    const std::atomic<uint32_t>& last_present_pid() const noexcept { return last_present_pid_; }
 
 private:
     struct ApiEntry {
@@ -42,6 +43,7 @@ private:
     TriggerEngine& engine_;
     const std::atomic<uint32_t>& compositor_pid_;
     std::atomic<uint64_t> present_count_{0};
+    std::atomic<uint32_t> last_present_pid_{0};
     internal::SetAssociativeCache<LastPresentEntry, 2048, 8> last_presents_;
     internal::SetAssociativeCache<ApiEntry, 512, 8> process_apis_;
 };

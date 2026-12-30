@@ -40,7 +40,7 @@ inline QByteArray report(const QByteArray& cause, double duration_ms, const QByt
 }
 
 inline void clear_fake_settings() {
-    for (const char* name : {"FAKE_LOG", "FAKE_CAPTURE", "FAKE_STARTER", "FAKE_DISCLAIMER"}) qunsetenv(name);
+    for (const char* name : {"FAKE_LOG", "FAKE_CAPTURE", "FAKE_LINES", "FAKE_STARTER", "FAKE_DISCLAIMER"}) qunsetenv(name);
 }
 
 } // namespace launcher_test

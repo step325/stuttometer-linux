@@ -18,6 +18,8 @@ public:
     explicit CaptureOptions(const QString& report_folder, QWidget* parent = nullptr);
 
     void set_program_names(const QStringList& names);  // best guess first
+    void set_program_name(const QString& name) { name_->setEditText(name); }
+    QString program_name() const { return name_->currentText(); }
     void show_program_name(bool visible);              // a running game is known by its process id
     void fill(CaptureRequest& request) const;
 

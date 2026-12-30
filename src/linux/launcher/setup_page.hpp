@@ -17,13 +17,14 @@ class SetupPage : public QWidget {
     Q_OBJECT
 
 public:
-    SetupPage(const QString& home, const QString& capture_program, QWidget* parent = nullptr);
+    SetupPage(const QString& home, const QString& capture_program, bool has_nvidia_driver, QWidget* parent = nullptr);
 
     void load_games();                             // from Steam; each one is then checked
     void add_folder(const QString& folder);        // and selects it
     void add_process(qint64 pid, const QString& name);
     void set_verdict(const GameVerdict& verdict);  // answers of the program and of a refused capture
     void show_problem(const QString& text);
+    void pause_checks(bool paused) { checker_.set_paused(paused); }  // reading every game would disturb a capture
 
 signals:
     // Without the disclaimer, which this page knows nothing about.
@@ -35,6 +36,7 @@ private:
     QWidget* make_choices();
     QWidget* make_foot();
     QWidget* make_first_steps();
+    void add_and_select(const GameEntry& game);
     void show_selected();
     void request_start();
     void choose_folder();

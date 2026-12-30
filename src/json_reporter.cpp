@@ -2,6 +2,9 @@
 #include "stuttometer/internal/redaction_utils.hpp"
 #include "stuttometer/internal/stream_utils.hpp"
 #include "stuttometer/version.hpp"
+#if !defined(_WIN32)
+#include "stuttometer/linux/frame_source.hpp"
+#endif
 #include <fstream>
 #include <iomanip>
 #include <thread>
@@ -72,7 +75,7 @@ nlohmann::json JsonReporter::to_json(const DiagnosticReport& report, bool redact
 
 #if !defined(_WIN32)
     root["environment"]["capture_platform"] = "linux";
-    root["environment"]["frame_source"] = report.provider_context.user_d3d12_supported ? "probe" : "mangohud_log";
+    root["environment"]["frame_source"] = linux_port::frame_source_name(report.provider_context.user_d3d12_supported);
 #endif
 
     // Configuration snapshot

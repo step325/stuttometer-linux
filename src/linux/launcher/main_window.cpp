@@ -3,6 +3,7 @@
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QUrl>
 
 #include "linux/launcher/files.hpp"
@@ -13,15 +14,26 @@ namespace {
 
 constexpr int DISCLAIMER_TIMEOUT_MS = 10'000;
 
+const char* title_of(FrameMode mode) {
+    switch (mode) {
+        case FrameMode::PROBE: return text::CAPTURE_WITH_PROBE;
+        case FrameMode::KERNEL: return text::CAPTURE_WITH_KERNEL;
+        case FrameMode::MANGOHUD: break;
+    }
+    return text::CAPTURE_WITH_MANGOHUD;
+}
+
 } // namespace
 
 LauncherSettings LauncherSettings::for_this_user(const QString& launcher_file) {
-    return {{find_capture_program(launcher_file), {}}, QDir::homePath(), DisclaimerRecord::default_file()};
+    return {{find_capture_program(launcher_file), {}}, QDir::homePath(), DisclaimerRecord::default_file(),
+            QFile::exists(QStringLiteral("/proc/driver/nvidia/version"))};
 }
 
 MainWindow::MainWindow(LauncherSettings settings, QWidget* parent)
     : QMainWindow(parent), settings_(std::move(settings)), record_(settings_.settings_file), pages_(new QStackedWidget),
-      disclaimer_(new DisclaimerPage), setup_(new SetupPage(settings_.home, settings_.programs.capture)), capture_page_(new CapturePage) {
+      disclaimer_(new DisclaimerPage), setup_(new SetupPage(settings_.home, settings_.programs.capture, settings_.has_nvidia_driver)),
+      capture_page_(new CapturePage) {
     setWindowTitle(say(text::WINDOW_TITLE));
     resize(1024, 768);
     setMinimumSize(820, 560);
@@ -49,6 +61,7 @@ MainWindow::MainWindow(LauncherSettings settings, QWidget* parent)
 
 void MainWindow::connect_capture() {
     connect(&capture_, &CaptureProcess::state_changed, capture_page_, &CapturePage::show_state);
+    connect(&capture_, &CaptureProcess::state_changed, setup_, [this] { setup_->pause_checks(capture_.is_active()); });
     connect(&capture_, &CaptureProcess::output_received, capture_page_, &CapturePage::add_output);
     connect(&capture_, &CaptureProcess::stop_is_slow, capture_page_, &CapturePage::show_slow_stop);
     connect(&capture_, &CaptureProcess::ended, this, &MainWindow::handle_end);
@@ -83,12 +96,11 @@ void MainWindow::start_capture(CaptureRequest request, const QString& game_name)
         setup_->show_problem(say(text_of(command.refusal)));
         return;
     }
-    const bool has_probe = request.mode == FrameMode::PROBE;
     if (!create_private_folder(request.report_folder)) {
         setup_->show_problem(say(text::REFUSED_FOLDER));
         return;
     }
-    if (!has_probe && !create_private_folder(mangohud_log_folder(settings_.home))) {
+    if (request.mode == FrameMode::MANGOHUD && !create_private_folder(mangohud_log_folder(settings_.home))) {
         setup_->show_problem(say(text::REFUSED_LOG_FOLDER));
         return;
     }
@@ -99,7 +111,7 @@ void MainWindow::start_capture(CaptureRequest request, const QString& game_name)
     }
     captured_ = request.target;
     arguments_ = command.arguments;
-    capture_page_->begin(say(has_probe ? text::CAPTURE_WITH_PROBE : text::CAPTURE_WITH_MANGOHUD).arg(game_name));
+    capture_page_->begin(say(title_of(request.mode)).arg(game_name), request.target.pid > 0);
     report_folder_.start(request.report_folder);
     pages_->setCurrentWidget(capture_page_);
     if (!capture_.start(settings_.programs, command.arguments)) handle_end(CaptureEnd::FAILED);

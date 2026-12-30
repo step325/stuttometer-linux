@@ -12,6 +12,7 @@ namespace {
 
 constexpr uint16_t WORKING_SET_OUTSWAP_ID = 5;
 constexpr uint16_t THERMAL_THROTTLE_ID = 37;
+constexpr uint64_t MIN_THROTTLED_MS = 10;  // of the 100 ms between two samples: less cannot be a stutter
 constexpr uint32_t MAX_CPUS = 1024;
 
 std::optional<uint64_t> read_counter(const std::string& path) {
@@ -77,7 +78,7 @@ std::vector<EtwEventRecord> ThermalSampler::sample(uint64_t now_ns) {
         const auto value = read_counter(counter.path);
         if (!value) continue;
         const uint64_t previous = std::exchange(counter.previous_ms, *value);
-        if (*value <= previous) continue;
+        if (*value < previous + MIN_THROTTLED_MS) continue;
         // Windows reports whole seconds: round up so that a short episode is not zero.
         EtwEventRecord record = sampled_record(EventCategory::THERMAL_THROTTLE, THERMAL_THROTTLE_ID, now_ns,
                                                (*value - previous + 999) / 1000);

@@ -30,8 +30,13 @@ void GameChecker::check_first(const CheckTarget& target) {
     start_next();
 }
 
+void GameChecker::set_paused(bool paused) {
+    paused_ = paused;
+    start_next();
+}
+
 void GameChecker::start_next() {
-    if (busy_ || waiting_.isEmpty()) return;
+    if (paused_ || busy_ || waiting_.isEmpty()) return;
     busy_ = true;
     current_ = waiting_.takeFirst();
     const QStringList arguments = current_.pid > 0 ? QStringList{"--check-pid", QString::number(current_.pid)}

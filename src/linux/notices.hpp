@@ -13,6 +13,7 @@ inline constexpr int EXIT_UNDETERMINED = 5;  // the check could not be completed
 
 std::string_view disclaimer_text() noexcept;     // who answers for what
 std::string_view probe_notice_text() noexcept;   // what a capture with probes does to the game
-std::string_view log_notice_text() noexcept;     // what a capture without probes does and does not do
+std::string_view log_notice_text() noexcept;     // what a capture from the MangoHud log does and does not do
+std::string_view kernel_notice_text() noexcept;  // what a capture from the kernel does and does not do
 
 } // namespace stuttometer::linux_port

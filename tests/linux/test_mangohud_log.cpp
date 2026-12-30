@@ -17,6 +17,10 @@ namespace fs = std::filesystem;
 
 static fs::path g_dir;
 
+// The clock of the reader. Only the test moves it, so a busy host changes nothing.
+static uint64_t g_now = 100'000'000 * MS;
+static uint64_t test_clock() { return g_now; }
+
 // As written by MangoHud 0.8.4 on Linux.
 static const std::string PREAMBLE =
     "os,cpu,gpu,ram,kernel,driver,cpuscheduler\n"
@@ -67,19 +71,22 @@ struct LogFixture {
     // Rows as a game writes them, each read a little later. Returns the clock of the last one.
     void play(int rows, uint64_t period_ns) {
         for (int i = 0; i < rows; ++i) {
-            elapsed = get_current_qpc() - start;
+            elapsed = g_now - start;
             append(make_row(elapsed, static_cast<double>(elapsed - previous) / 1e6));
             previous = elapsed;
+            // Read 0.1 to 1 ms later, never at the same distance.
+            const uint64_t delay_ns = (1 + static_cast<uint64_t>(i) * 7 % 10) * MS / 10;
+            g_now += delay_ns;
             poll();
-            usleep(static_cast<useconds_t>(period_ns / 1000));
+            g_now += period_ns - delay_ns;
         }
     }
 
     fs::path path;
     std::ofstream file;
     std::vector<stt_event> events;
-    MangoHudLogReader reader;
-    uint64_t start{get_current_qpc()};
+    MangoHudLogReader reader{&test_clock};
+    uint64_t start{g_now - MS};  // a row with the time 0 is none
     uint64_t previous{0};
     uint64_t elapsed{0};
 };
@@ -97,10 +104,10 @@ static void test_following() {
     const stt_event& last = log.events.back();
     STUTTO_ASSERT(last.kind == STT_KIND_PRESENT && last.pid == GAME && last.tid == 0 && last.c == STT_API_VK_PRESENT);
     STUTTO_ASSERT(last.ts_ns >= log.start + log.elapsed);              // never before the frame
-    STUTTO_ASSERT(last.ts_ns < log.start + log.elapsed + 5 * MS);      // the smallest delay of 114 reads
+    STUTTO_ASSERT(last.ts_ns <= log.start + log.elapsed + MS / 10);    // the smallest delay
 
     // A row that arrives in two pieces, and one that never ends.
-    log.elapsed = get_current_qpc() - log.start;
+    log.elapsed = g_now - log.start;
     const std::string row = make_row(log.elapsed, static_cast<double>(log.elapsed - log.previous) / 1e6);
     log.append(row.substr(0, 20));
     log.poll();
@@ -111,10 +118,11 @@ static void test_following() {
     log.append(std::string(300'000, '7'));
     for (int i = 0; i < 10; ++i) log.poll();
     log.append("\n" + row);  // the same time again: not a frame
-    log.append(make_row(get_current_qpc() + 1000 * MS, 1.0));  // from the future: neither
+    log.append(make_row(g_now + 1000 * MS, 1.0));  // from the future: neither
     log.poll();
     STUTTO_ASSERT(log.events.size() == begin + 51 && log.reader.state() == LogState::READING);
     log.previous = log.elapsed;
+    g_now += 2 * MS;
     log.play(1, 1 * MS);
     STUTTO_ASSERT(log.events.size() == begin + 52);
 
@@ -130,12 +138,12 @@ static void test_backlog_is_skipped() {
     LogFixture log("old.csv", old);
     log.poll();
     STUTTO_ASSERT(log.events.empty() && log.reader.state() == LogState::CALIBRATING);
-    log.start = get_current_qpc() - 5001 * 16 * MS;
+    log.start = g_now - 5001 * 16 * MS;
     log.previous = 5000 * 16 * MS;
     log.play(FrameClock::CALIBRATION_ROWS + 10, 1 * MS);
     STUTTO_ASSERT(log.reader.state() == LogState::READING);
     STUTTO_ASSERT_MSG(log.events.size() >= 9 && log.events.size() <= 11, log.events.size());
-    STUTTO_ASSERT(log.events.back().ts_ns >= log.start + log.elapsed && log.events.back().ts_ns < get_current_qpc());
+    STUTTO_ASSERT(log.events.back().ts_ns >= log.start + log.elapsed && log.events.back().ts_ns < g_now);
 }
 
 static void test_unusable_logs() {
@@ -147,6 +155,7 @@ static void test_unusable_logs() {
     LogFixture sampled("sampled.csv");
     sampled.poll();
     for (uint64_t i = 1; i <= 2 * FrameClock::CALIBRATION_ROWS; ++i) {
+        g_now += MS;
         sampled.append(make_row(i * MS, 0.1));
         sampled.poll();
     }
@@ -163,14 +172,14 @@ static void test_a_stall_becomes_a_trigger() {
         for (const stt_event& event : log.events) f.frames.on_event(event);
     };
     play(250);
-    usleep(100'000);
+    g_now += 100 * MS;
     play(3);
     const auto seen = f.records(EventCategory::DXGI);
     STUTTO_ASSERT(seen.size() > 150 && seen.back().tid == 0 && seen.back().cpu_index == 255);
     TriggerInfo info;
     uint64_t from = 0, to = 0;
-    STUTTO_ASSERT(f.engine.poll_state(get_current_qpc() + 1000 * MS, info, from, to));
-    STUTTO_ASSERT_MSG(info.duration_ms > 99.0 && info.duration_ms < 160.0, info.duration_ms);
+    STUTTO_ASSERT(f.engine.poll_state(g_now + 1000 * MS, info, from, to));
+    STUTTO_ASSERT_MSG(info.duration_ms > 103.0 && info.duration_ms < 105.0, info.duration_ms);
     STUTTO_ASSERT(info.target_pid == GAME && info.target_tid == 0);
 }
 

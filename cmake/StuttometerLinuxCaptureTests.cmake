@@ -50,7 +50,8 @@ set_tests_properties(test_unprivileged_cli PROPERTIES TIMEOUT 60 SKIP_RETURN_COD
 
 # At most two VMs at a time, whatever "ctest -j" says. An unusable harness (exit 125) is a failure.
 # Exit 77 is a run that proves nothing because the host was overloaded: ctest lists it as skipped, not passed.
-foreach(_case self_check frames causes audio compaction isolation exports lifecycle faults soak anticheat no_probe)
+foreach(_case self_check frames causes audio compaction isolation exports lifecycle faults soak anticheat no_probe
+               kernel_frames)
   add_test(NAME vm_${_case} COMMAND
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux/vm/capture/run_capture_test.sh ${CMAKE_CURRENT_BINARY_DIR} ${_case})
   set_tests_properties(vm_${_case} PROPERTIES LABELS vm TIMEOUT 300 PROCESSORS 8 SKIP_RETURN_CODE 77)

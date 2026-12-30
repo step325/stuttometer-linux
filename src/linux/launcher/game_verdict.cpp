@@ -1,5 +1,6 @@
 #include "linux/launcher/game_verdict.hpp"
 
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -20,7 +21,9 @@ constexpr qsizetype MAX_FINDINGS = 5;
 bool is_about(const CheckTarget& target, const QJsonObject& json) {
     if (target.pid > 0) return true;  // the answer names the folder of the process, which only the program knows
     const std::string folder = target.folder.toStdString(), root = linux_port::steam_game_root(folder);
-    return !folder.empty() && json["game_dir"].toString() == QString::fromStdString(root.empty() ? folder : root);
+    const QString asked = QString::fromStdString(root.empty() ? folder : root), answered = json["game_dir"].toString();
+    // The program names the real folder, also of a game that was moved and linked back.
+    return !asked.isEmpty() && !answered.isEmpty() && (answered == asked || answered == QFileInfo(asked).canonicalFilePath());
 }
 
 VerdictState judge(const CheckTarget& target, int exit_code, const QJsonObject& json) {

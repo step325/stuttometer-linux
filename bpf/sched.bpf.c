@@ -12,6 +12,7 @@ struct off_cpu {
 	__u64 wake_ns;
 	__u32 next_tid; /* who took the CPU */
 	__u32 next_pid;
+	__u32 generation; /* of the filter: older entries missed what came in between */
 	bool voluntary;
 	bool iowait;
 	bool must_report;
@@ -24,8 +25,8 @@ struct {
 	__type(value, struct off_cpu);
 } off_threads SEC(".maps");
 
-static __always_inline void switch_out(struct task_struct *prev, struct task_struct *next,
-				       bool voluntary, __u64 now)
+static __always_inline void switch_out(const struct stt_config *cfg, struct task_struct *prev,
+				       struct task_struct *next, bool voluntary, __u64 now)
 {
 	/*
 	 * in_iowait is a single bit whose place differs between kernels. A plain read would look for it
@@ -35,6 +36,7 @@ static __always_inline void switch_out(struct task_struct *prev, struct task_str
 		.out_ns = now,
 		.next_tid = next->pid,
 		.next_pid = next->tgid,
+		.generation = cfg->generation,
 		.voluntary = voluntary,
 		.iowait = voluntary && BPF_CORE_READ_BITFIELD(prev, in_iowait),
 	};
@@ -56,6 +58,8 @@ static __always_inline void switch_in(const struct stt_config *cfg, struct task_
 
 	if (!state)
 		return;
+	if (state->generation != cfg->generation)
+		goto done;
 	min_ns = state->iowait ? cfg->min_iowait_ns : cfg->min_sched_ns;
 	if (now - state->out_ns < min_ns && !state->must_report)
 		goto done;
@@ -118,7 +122,7 @@ int BPF_PROG(on_sched_switch, bool preempt, struct task_struct *prev, struct tas
 	 * whose value BTF does not record.
 	 */
 	if (out && !prev->exit_state)
-		switch_out(prev, next, voluntary, now);
+		switch_out(cfg, prev, next, voluntary, now);
 	if (in)
 		switch_in(cfg, prev, next, voluntary, now);
 	return 0;

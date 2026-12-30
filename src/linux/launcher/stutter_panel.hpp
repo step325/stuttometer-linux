@@ -4,6 +4,7 @@
 #include <QTimer>
 #include <QWidget>
 
+#include "linux/launcher/capture_messages.hpp"
 #include "linux/launcher/report_table.hpp"
 #include "linux/launcher/trace_view.hpp"
 
@@ -20,6 +21,7 @@ public:
     void begin();
     void add(const ReportEntry& entry);
     void set_running(bool is_running);  // the paper moves only then
+    void set_sight(FrameSight sight);   // "no stutters" is said only of a game that was seen
     int total() const noexcept { return trace_->model().total(); }
 
 private:
@@ -30,6 +32,7 @@ private:
     ReportTable* table_;
     QWidget* table_block_;
     QTimer clock_;
+    FrameSight sight_{FrameSight::WAITING};
 };
 
 } // namespace stuttometer::launcher

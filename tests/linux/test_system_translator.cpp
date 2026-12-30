@@ -11,24 +11,35 @@ using namespace stt_test;
 
 static constexpr uint64_t TRIGGER_NS = 100'000 * MS;
 
-// Correlates what the fixture recorded for a 100 ms frame of the render thread.
-static std::vector<std::string> causes(Fixture& f) {
-    f.system.flush_episodes(UINT64_MAX);
+struct Frame {
+    double duration_ms{100.0};
+    uint32_t tid{RENDER_TID};
+    uint8_t cpu{3};
+    bool sees_waits{true};
+};
+
+static DiagnosticReport diagnose(const Fixture& f, const Frame& frame, uint64_t until_ns = UINT64_MAX) {
     TriggerInfo trigger;
     trigger.source = TriggerSource::DXGI_PRESENT_STUTTER;
     trigger.reason = TriggerReason::RELATIVE_SPIKE;
     trigger.target_pid = GAME;
-    trigger.target_tid = RENDER_TID;
-    trigger.cpu_index = 3;
-    trigger.duration_ms = 100.0;
+    trigger.target_tid = frame.tid;
+    trigger.cpu_index = frame.cpu;
+    trigger.duration_ms = frame.duration_ms;
     trigger.trigger_timestamp_qpc = TRIGGER_NS;
     ProviderContext context;
     context.user_dwm_active = context.user_vram_paging_active = context.user_dxgkrnl_active = false;
     context.user_dwm_supported = context.user_vram_paging_supported = false;
+    context.kernel_cswitch_active = frame.sees_waits;
     const DriverSymbolResolver resolver;
     const CorrelationEngine correlator(resolver, CorrelatorThresholds{});
-    const auto report = correlator.correlate(f.recorder.snapshot(0, UINT64_MAX), trigger, 1'000'000'000ULL,
-                                             CorrelateOptions{}, context);
+    return correlator.correlate(f.recorder.snapshot(0, until_ns), trigger, 1'000'000'000ULL, CorrelateOptions{}, context);
+}
+
+// The causes of what the fixture recorded, by default for a 100 ms frame of the render thread.
+static std::vector<std::string> causes(Fixture& f, const Frame& frame = {}) {
+    f.system.flush_episodes(UINT64_MAX);
+    const DiagnosticReport report = diagnose(f, frame);
     std::vector<std::string> names;
     for (const auto& diagnosis : report.diagnoses) names.push_back(diagnosis.hypothesis);
     STUTTO_ASSERT(!names.empty());
@@ -213,6 +224,85 @@ static void test_fault_waits_count_once() {
     STUTTO_ASSERT_MSG(causes(f)[0] == "page_fault_stall", causes(f)[0]);
 }
 
+static bool lists(const std::vector<std::string>& names, const char* name) {
+    return std::find(names.begin(), names.end(), name) != names.end();
+}
+
+// Slow requests of another process, as when the file system writes back what it had in memory.
+static void write_back(Fixture& f) {
+    for (uint64_t i = 0; i < 20; ++i) {
+        stt_event io = make_event(STT_KIND_BLOCK_IO, TRIGGER_NS - (40 - i) * MS, 190 * MS);
+        io.a = 1000 * i;
+        io.b = 16384;
+        io.c = 0x10300002;
+        io.pid = io.tid = 338;
+        io.flags = STT_F_WRITE;
+        f.system.on_event(io);
+    }
+}
+
+static void test_disk_of_other_processes() {
+    constexpr __u16 IO_WAIT = STT_F_VOLUNTARY | STT_F_IOWAIT | STT_F_PREV_BLOCKED;
+    Fixture background;  // nobody in the game waited: it is mentioned, at the end
+    write_back(background);
+    const auto last = diagnose(background, {.duration_ms = 15.0}).diagnoses;
+    STUTTO_ASSERT(last.size() == 2 && last[0].hypothesis == "gpu_pipeline_stall" && last[1].hypothesis == "disk_io_stall");
+    STUTTO_ASSERT(last[1].rank == 2 && last[1].confidence <= 0.30);
+    STUTTO_ASSERT_MSG(last[1].summary.find("no thread of the game was seen waiting") != std::string::npos, last[1].summary);
+
+    // Waits before the slow frame, or much shorter than it, prove nothing either.
+    Fixture earlier;
+    write_back(earlier);
+    resume(earlier, 30 * MS, 0, IO_WAIT, TRIGGER_NS - 120 * MS);
+    resume(earlier, 2 * MS, 0, IO_WAIT, TRIGGER_NS - 3 * MS);
+    STUTTO_ASSERT(causes(earlier, {.duration_ms = 50.0})[0] == "gpu_pipeline_stall");
+
+    // A kernel worker submits the request that a thread of the game waits for.
+    for (const double duration_ms : {15.0, 100.0}) {
+        Fixture waited;
+        write_back(waited);
+        resume(waited, 25 * MS, 0, IO_WAIT);
+        const auto first = causes(waited, {.duration_ms = duration_ms});
+        STUTTO_ASSERT_MSG(first[0] == "disk_io_stall", first[0]);
+    }
+
+    Fixture unseen;  // without context switches nobody knows who waited: as before
+    write_back(unseen);
+    STUTTO_ASSERT(causes(unseen, {.duration_ms = 15.0, .sees_waits = false})[0] == "disk_io_stall");
+
+    Fixture own;  // a request of the game itself needs no other proof
+    write_back(own);
+    stt_event io = make_event(STT_KIND_BLOCK_IO, TRIGGER_NS - 2 * MS, 95 * MS);
+    io.b = 1 << 20;
+    own.system.on_event(io);
+    const auto report = diagnose(own, {});
+    STUTTO_ASSERT(report.diagnoses[0].hypothesis == "disk_io_stall" && report.attribution_pid == GAME);
+}
+
+// The report is made while the thread still waits: what it has waited so far counts.
+static void test_waits_that_go_on() {
+    Fixture f;
+    const uint64_t until_ns = TRIGGER_NS + 30 * MS;
+    for (uint64_t ts = TRIGGER_NS - 40 * MS; ts <= TRIGGER_NS + 35 * MS; ts += MS / 2) {
+        resume(f, 400'000, 0, STT_F_VOLUNTARY | STT_F_IOWAIT, ts);
+    }
+    f.system.flush_episodes(TRIGGER_NS + 35 * MS);
+    STUTTO_ASSERT(f.records(EventCategory::DISK).empty());
+    f.system.close_episodes(until_ns);
+    STUTTO_ASSERT(diagnose(f, {.duration_ms = 40.0}, until_ns).diagnoses.at(0).hypothesis == "disk_io_stall");
+}
+
+static void test_when_the_gpu_is_excluded() {
+    Fixture lost;  // the MangoHud log names neither thread nor CPU: any thread of the game counts
+    resume(lost, 8 * MS, 8 * MS, 0, TRIGGER_NS - 2 * MS);
+    const auto by_log = causes(lost, {.duration_ms = 20.0, .tid = 0, .cpu = 255});
+    STUTTO_ASSERT(by_log[0] == "context_switch_interference" && !lists(by_log, "gpu_pipeline_stall"));
+
+    Fixture before;  // short waits for a CPU before the slow frame did not slow it
+    for (uint64_t i = 1; i < 14; ++i) resume(before, 3 * MS, 400'000, STT_F_VOLUNTARY, TRIGGER_NS - 60 * MS - i * 14 * MS);
+    STUTTO_ASSERT(causes(before, {.duration_ms = 50.0})[0] == "gpu_pipeline_stall");
+}
+
 static void grow(Fixture& f, uint64_t ts_ns, uint64_t dur_ns, uint32_t tid = RENDER_TID) {
     stt_event event = make_event(STT_KIND_ANON_GROWTH, ts_ns, dur_ns);
     event.b = 4 << 20;
@@ -288,6 +378,9 @@ int main() {
         test_sliced_preemption();
         test_interrupts();
         test_disk_and_faults();
+        test_disk_of_other_processes();
+        test_waits_that_go_on();
+        test_when_the_gpu_is_excluded();
         test_many_short_waits();
         test_fault_waits_count_once();
         test_allocation_bursts();

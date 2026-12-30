@@ -69,6 +69,16 @@ void CaptureSession::flush_buffers() noexcept {
     impl_->system_consumer.request_drain();
 }
 
+void CaptureSession::close_open_episodes(uint64_t until_qpc) noexcept {
+    if (!is_kernel_session_active()) return;
+    impl_->close_until_ns.store(until_qpc, std::memory_order_release);
+    impl_->system_consumer.request_drain();
+}
+
+bool CaptureSession::has_open_request() const noexcept {
+    return is_kernel_session_active() && impl_->close_until_ns.load(std::memory_order_acquire) != 0;
+}
+
 uint64_t CaptureSession::last_processed_qpc() const noexcept {
     const uint64_t frames = impl_->frames_consumer.watermark_ns();
     const uint64_t system = impl_->system_consumer.watermark_ns();

@@ -21,4 +21,10 @@ std::string_view log_notice_text() noexcept {
            "anything about it. Shader compilation is not observed in this mode.\n";
 }
 
+std::string_view kernel_notice_text() noexcept {
+    return "Frame source: the kernel. Nothing is placed in the game and no library is loaded into it.\n"
+           "An anti-cheat may still notice that this program is running, and no vendor guarantees anything about it.\n"
+           "This source is new: tried with the NVIDIA driver only. Shader compilation is not observed in this mode.\n";
+}
+
 } // namespace stuttometer::linux_port

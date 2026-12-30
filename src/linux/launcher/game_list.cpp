@@ -104,6 +104,19 @@ void GameList::add(const GameEntry& game) {
     show_entry(games_.size() - 1);
 }
 
+GameEntry* GameList::find(const CheckTarget& target) {
+    const auto found = std::find_if(games_.begin(), games_.end(), [&](const GameEntry& item) { return item.target == target; });
+    return found != games_.end() ? &*found : nullptr;
+}
+
+void GameList::ask_again(const CheckTarget& target, const QString& name) {
+    GameEntry* const game = find(target);
+    if (game == nullptr) return;
+    if (target.pid > 0) game->name = name;  // the same process id may be another program now
+    if (!game->verdict.is_from_capture()) game->verdict = {};
+    show_entry(static_cast<size_t>(game - games_.data()));
+}
+
 void GameList::select(const CheckTarget& target) {
     const auto found = std::find_if(games_.begin(), games_.end(), [&](const GameEntry& item) { return item.target == target; });
     if (found != games_.end()) list_->setCurrentRow(static_cast<int>(found - games_.begin()));

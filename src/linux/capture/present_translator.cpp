@@ -64,7 +64,8 @@ void PresentTranslator::on_present(const stt_event& event) noexcept {
 
     record.duration_us = capped_us(delta.effective_dur_us * 1000U, PAUSE_CEILING_US);
     sink_.emit(record, RingLane::USER);
-    present_count_.fetch_add(1, std::memory_order_relaxed);
+    last_present_pid_.store(event.pid, std::memory_order_relaxed);
+    present_count_.fetch_add(1, std::memory_order_release);
     feed_engine(event, delta, swapchain_key);
 }
 

@@ -14,6 +14,8 @@ namespace stuttometer::linux_port {
 
 namespace {
 
+constexpr uint64_t EVICTION_INTERVAL_NS = 1'600'000'000;
+
 // 100 ns intervals since 1601: the clock domain of the NDJSON metadata.
 uint64_t utc_as_filetime() noexcept {
     timespec now{};
@@ -22,9 +24,17 @@ uint64_t utc_as_filetime() noexcept {
            static_cast<uint64_t>(now.tv_nsec) / 100ULL;
 }
 
+std::string_view notice_text(FrameSource source) noexcept {
+    switch (source) {
+        case FrameSource::PROBE: break;
+        case FrameSource::MANGOHUD_LOG: return log_notice_text();
+        case FrameSource::KERNEL: return kernel_notice_text();
+    }
+    return probe_notice_text();
+}
+
 void print_notices(FrameSource source) {
-    std::cerr << "warn: [STUTTOMETER] " << (source == FrameSource::PROBE ? probe_notice_text() : log_notice_text())
-              << disclaimer_text();
+    std::cerr << "warn: [STUTTOMETER] " << notice_text(source) << disclaimer_text();
 }
 
 // Returns whether the subsystem runs; if not, says what is missing from the reports and why.
@@ -53,6 +63,11 @@ void CaptureSession::Impl::on_frames_drained(void* self, uint64_t) noexcept {
     auto& impl = *static_cast<Impl*>(self);
     impl.log.poll([](void* context, const stt_event& event) noexcept { static_cast<Impl*>(context)->frames.on_event(event); },
                   self);
+    // Swapchains that are gone would fill the table of the pacing statistics.
+    const uint64_t now_ns = get_current_qpc();
+    if (now_ns < impl.next_eviction_ns_) return;
+    impl.next_eviction_ns_ = now_ns + EVICTION_INTERVAL_NS;
+    impl.engine.evict_stale_pacing_entries(now_ns, ms_to_qpc_delta(eviction_age_ms::PRESENT_AND_FLIP_TABLE, get_qpc_frequency()));
 }
 
 void CaptureSession::Impl::on_system_event(void* self, const stt_event& event) noexcept {
@@ -60,7 +75,12 @@ void CaptureSession::Impl::on_system_event(void* self, const stt_event& event) n
 }
 
 void CaptureSession::Impl::on_system_drained(void* self, uint64_t watermark_ns) noexcept {
-    static_cast<Impl*>(self)->system.flush_episodes(watermark_ns);
+    auto& impl = *static_cast<Impl*>(self);
+    impl.system.flush_episodes(watermark_ns);
+    uint64_t until_ns = impl.close_until_ns.load(std::memory_order_acquire);
+    if (until_ns == 0 || watermark_ns < until_ns) return;  // not everything up to there has been read
+    impl.system.close_episodes(until_ns);
+    impl.close_until_ns.compare_exchange_strong(until_ns, 0, std::memory_order_release, std::memory_order_relaxed);
 }
 
 bool CaptureSession::Impl::start_frames(BpfPrograms& programs) {
@@ -71,6 +91,11 @@ bool CaptureSession::Impl::start_frames(BpfPrograms& programs) {
     user_error = static_cast<uint32_t>(frames_consumer.start(
         programs.frames_ring_fd(), programs.process_ring_fd(), {on_frame_event, on_frames_drained, this}));
     if (user_error != 0) return false;
+    if (selected_frame_source() == FrameSource::KERNEL && !attach_or_warn(programs, Subsystem::PRESENT)) {
+        frames_consumer.stop();
+        user_error = ENOTSUP;
+        return false;
+    }
     ProviderStatus& status = providers;
     status.dxgi_enabled = true;
     status.d3d12_enabled = config.enable_d3d12;
@@ -108,9 +133,9 @@ SessionStartResult CaptureSession::Impl::start() {
     providers = {};
     // Consumers need the pointer before the first event, the supervisor thread starts last.
     supervisor = std::make_unique<Supervisor>(
-        *programs, engine, sink, frames.present_count(),
-        SupervisorOptions{source == FrameSource::MANGOHUD_LOG ? &log : nullptr, config.enable_d3d12, config.enable_kernel_memory, config.enable_processor_power,
-                          target_name, redact});
+        *programs, engine, sink, frames,
+        SupervisorOptions{source == FrameSource::MANGOHUD_LOG ? &log : nullptr, config.enable_d3d12,
+                          config.enable_kernel_memory, config.enable_processor_power, target_name, redact, source});
     supervisor->set_target(target_pid.load(std::memory_order_acquire));
 
     const bool wants_system =
@@ -119,16 +144,16 @@ SessionStartResult CaptureSession::Impl::start() {
     const bool system_active = wants_system && start_system(*programs);
     user_active.store(frames_active, std::memory_order_release);
     kernel_active.store(system_active, std::memory_order_release);
-    if (!frames_active && !system_active) return SessionStartResult::FAILED;
+    if (!frames_active) return SessionStartResult::FAILED;  // only frames and audio can start a report
     supervisor->start();
     running.store(true, std::memory_order_release);
-    if (!frames_active) return SessionStartResult::DEGRADED_KERNEL_ONLY;
     return system_active || !wants_system ? SessionStartResult::SUCCESS : SessionStartResult::DEGRADED_USER_ONLY;
 }
 
 void CaptureSession::Impl::stop_frames() noexcept {
     user_active.store(false, std::memory_order_release);
     if (BpfPrograms* programs = BpfPrograms::instance()) {
+        programs->detach(Subsystem::PRESENT);
         programs->detach(Subsystem::PROCESS);
         programs->detach(Subsystem::AUDIO);
     }

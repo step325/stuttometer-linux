@@ -14,6 +14,7 @@
 #include "linux/mangohud/frame_clock.hpp"
 #include "linux/mangohud/log_parser.hpp"
 #include "stt_abi.h"
+#include "stuttometer/privilege_utils.hpp"
 
 namespace stuttometer::linux_port {
 
@@ -29,7 +30,9 @@ class MangoHudLogReader {
 public:
     using Emit = void (*)(void* context, const stt_event& event) noexcept;
 
-    MangoHudLogReader() = default;
+    using Clock = uint64_t (*)();  // CLOCK_MONOTONIC in ns; tests bring their own
+
+    explicit MangoHudLogReader(Clock now = &get_current_qpc) noexcept : now_(now) {}
     ~MangoHudLogReader();
     MangoHudLogReader(const MangoHudLogReader&) = delete;
     MangoHudLogReader& operator=(const MangoHudLogReader&) = delete;
@@ -37,6 +40,10 @@ public:
     // Any thread: the reader changes to this file at its next poll. An empty file means none.
     void follow(uint32_t pid, UniqueFd file) noexcept;
     LogState state() const noexcept { return state_.load(std::memory_order_acquire); }
+    // For other threads: not the state of the file before the last follow().
+    LogState settled_state() const noexcept {
+        return pending_.load(std::memory_order_acquire) == 0 ? state() : LogState::NO_LOG;
+    }
 
     // Consumer thread only: emits a present for every complete row that was appended. Bounded
     // work, no allocation, no lock.
@@ -53,6 +60,7 @@ private:
     bool check_cadence(const MangoHudRow& row) noexcept;
     void set_state(LogState state) noexcept { state_.store(state, std::memory_order_release); }
 
+    const Clock now_;
     // pid in the high half, descriptor + 2 in the low half: 0 nothing new, 1 no file.
     std::atomic<uint64_t> pending_{0};
     std::atomic<LogState> state_{LogState::NO_LOG};

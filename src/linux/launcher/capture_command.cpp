@@ -29,6 +29,15 @@ bool is_report_folder(const QString& path) {
 
 bool is_refresh_rate(double hz) { return hz >= MIN_REFRESH_HZ && hz <= MAX_REFRESH_HZ; }  // false for NaN
 
+QString frame_source_option(FrameMode mode) {
+    switch (mode) {
+        case FrameMode::PROBE: return QStringLiteral("--frame-source=probe");
+        case FrameMode::KERNEL: return QStringLiteral("--frame-source=kernel");
+        case FrameMode::MANGOHUD: break;
+    }
+    return QStringLiteral("--frame-source=mangohud");
+}
+
 CommandRefusal find_refusal(const CaptureRequest& request) {
     if (!request.disclaimer_accepted) return CommandRefusal::DISCLAIMER_NOT_ACCEPTED;
     if (request.mode == FrameMode::PROBE) {
@@ -68,7 +77,7 @@ CaptureCommand build_capture_command(const CaptureRequest& request) {
     // "--option=value" in one argument: a value that begins with "-" cannot become an option.
     command.arguments += request.target.pid > 0 ? "--target-pid=" + QString::number(request.target.pid)
                                                 : "--target-process=" + request.process_name;
-    command.arguments += request.mode == FrameMode::PROBE ? "--frame-source=probe" : "--frame-source=mangohud";
+    command.arguments += frame_source_option(request.mode);
     command.arguments += "--output-dir=" + request.report_folder;
     if (request.refresh_hz) command.arguments += "--refresh-hz=" + QString::number(*request.refresh_hz, 'f', 2);
     if (request.redact) command.arguments += "--redact";

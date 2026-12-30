@@ -143,6 +143,18 @@ static void test_steam_folder() {
         fs::remove(hidden);
         STUTTO_ASSERT(inspect_game_folder((apps / "common/Golf").string()).allows_probes());
     }
+    // Moved to another place and linked back: only the path below the library tells its number.
+    touch(g_dir / "moved/Valve Thing/bin/x");
+    fs::create_directories(g_dir / "lib2/steamapps/common");
+    fs::create_directory_symlink(g_dir / "moved/Valve Thing", g_dir / "lib2/steamapps/common/Valve Thing");
+    fs::copy_file(apps / "appmanifest_730.acf", g_dir / "lib2/steamapps/appmanifest_730.acf");
+    for (const char* folder : {"lib2/steamapps/common/Valve Thing", "lib2/steamapps/common/Valve Thing/bin"}) {
+        STUTTO_ASSERT_MSG(found(inspect_game_folder((g_dir / folder).string()), "VAC", EvidenceKind::STEAM_APP_ID, "730"), folder);
+    }
+    // Beside the folder that was chosen, as for a running game.
+    touch(g_dir / "solo/EasyAntiCheat/x");
+    touch(g_dir / "solo/Binaries/Win64/game.exe");
+    STUTTO_ASSERT(inspect_game_folder((g_dir / "solo/Binaries/Win64").string()).verdict == AntiCheatVerdict::ANTI_CHEAT);
     touch(g_dir / "loose/steam_appid.txt", "730\r\n");
     STUTTO_ASSERT(found(inspect_game_folder((g_dir / "loose").string()), "VAC", EvidenceKind::STEAM_APP_ID, "730"));
 }
@@ -234,6 +246,7 @@ static void test_process() {
         chmod(shut.c_str(), 0700);
         STUTTO_ASSERT(verdict == AntiCheatVerdict::UNDETERMINED);
     }
+    // Looked at right after its exec, when its environment may still read as empty.
     const Program by_id(g_dir / "native/by_id/x", {"SteamAppId=730"});
     STUTTO_ASSERT(found(inspect_game_process(by_id.pid()), "VAC", EvidenceKind::STEAM_APP_ID, "730"));
     const Program by_path(g_dir / "native/by_path/x", {"STEAM_COMPAT_INSTALL_PATH=" + game.string()});

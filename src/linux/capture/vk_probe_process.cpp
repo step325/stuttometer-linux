@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <optional>
 
 #include <fcntl.h>
 #include <poll.h>
@@ -38,15 +40,32 @@ struct SpawnSetup {
     SpawnSetup& operator=(const SpawnSetup&) = delete;
 };
 
+// pkexec passes no display on. We are the user again here, so what started us can be asked: the launcher or a shell.
+std::optional<std::string> parent_variable(const std::string& name) {
+    std::ifstream file("/proc/" + std::to_string(getppid()) + "/environ", std::ios::binary);
+    for (std::string entry; std::getline(file, entry, '\0');) {
+        if (entry.starts_with(name + "=")) return entry.substr(name.size() + 1);
+    }
+    return std::nullopt;
+}
+
+std::optional<std::string> find_variable(const char* name, bool from_parent) {
+    if (from_parent) return parent_variable(name);
+    const char* const value = std::getenv(name);
+    return value != nullptr ? std::optional<std::string>(value) : std::nullopt;
+}
+
+bool has_own_display() noexcept { return std::getenv("DISPLAY") != nullptr; }
+
 // Only what a Vulkan loader needs. Layers are switched off: they would answer in place of the driver.
 std::vector<std::string> helper_environment(bool with_display) {
     std::vector<std::string> environment{"PATH=/usr/bin:/bin", "VK_LOADER_LAYERS_DISABLE=~all~"};
-    const auto keep = [&environment](const char* name) {
-        if (const char* value = std::getenv(name)) environment.push_back(std::string(name) + "=" + value);
+    const auto keep = [&environment](const char* name, bool from_parent) {
+        if (const auto value = find_variable(name, from_parent)) environment.push_back(std::string(name) + "=" + *value);
     };
-    keep("HOME");
+    keep("HOME", false);
     if (with_display) {
-        for (const char* name : {"XDG_RUNTIME_DIR", "DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY"}) keep(name);
+        for (const char* name : {"XDG_RUNTIME_DIR", "DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY"}) keep(name, !has_own_display());
     }
     return environment;
 }
@@ -140,7 +159,7 @@ std::string driver_probe_path() {
 
 DriverOffsets query_driver_offsets(const std::string& helper, std::chrono::milliseconds timeout, int cancel_fd) {
     DriverOffsets result = run_once(helper, false, timeout, cancel_fd);
-    if (std::getenv("DISPLAY") != nullptr) merge_driver_offsets(result, run_once(helper, true, timeout, cancel_fd));
+    if (find_variable("DISPLAY", !has_own_display())) merge_driver_offsets(result, run_once(helper, true, timeout, cancel_fd));
     return result;
 }
 

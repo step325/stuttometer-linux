@@ -34,6 +34,7 @@ constexpr std::array<SubsystemCheck, SUBSYSTEM_COUNT> CHECKS{{
     {Subsystem::BLOCK, "disk requests", true},
     {Subsystem::MEMORY, "page faults and memory pressure", true},
     {Subsystem::AUDIO, "ALSA underruns", false},
+    {Subsystem::PRESENT, "frames without touching the game, NVIDIA only", false},
 }};
 
 void print_line(std::ostream& out, const char* tag, std::string_view what, const std::string& detail) {

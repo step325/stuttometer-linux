@@ -5,6 +5,7 @@
 #include "stuttometer/internal/transition_thresholds.hpp"
 #include "stuttometer/internal/audio_layout.hpp"
 #include <algorithm>
+#include <optional>
 #include <sstream>
 #include <iomanip>
 #include <chrono>
@@ -20,6 +21,61 @@
 #endif
 
 namespace stuttometer {
+
+namespace {
+
+constexpr uint8_t UNKNOWN_CPU_INDEX = 255;  // a frame from the MangoHud log names no CPU
+constexpr double BYSTANDER_DISK_CAP = 0.30;
+constexpr const char* BYSTANDER_DISK_NOTE =
+    " It belonged to another process and no thread of the game was seen waiting for the disk: it may be a coincidence.";
+#if !defined(_WIN32)
+constexpr uint16_t DISK_THREAD_WAIT_ID = 1;  // a DISK record of a thread that waited, not of a request
+#endif
+
+// Linux records every wait for a CPU after a wakeup, so over the whole window harmless ones add up: only
+// those of the slow frame may speak against another cause. Windows records real preemptions alone.
+bool is_within_slow_frame(double end_offset_ms, double duration_ms) noexcept {
+#if defined(_WIN32)
+    (void)end_offset_ms;
+    (void)duration_ms;
+    return true;
+#else
+    return duration_ms <= 0.0 || end_offset_ms >= -duration_ms;
+#endif
+}
+
+// Linux writes back in the background, for seconds and with long requests, while nobody waits. A request of
+// another process may be the cause only if a thread of the target stood still for storage during the slow
+// frame: for half of it, or for as long as a slow request. Windows has no such record and keeps its rule.
+bool can_blame_foreign_disk(const std::vector<EtwEventRecord>& snapshot, const TriggerInfo& trigger,
+                            const ProviderContext& context, uint32_t disk_threshold_ms, uint64_t qpc_freq) {
+#if defined(_WIN32)
+    (void)snapshot;
+    (void)trigger;
+    (void)context;
+    (void)disk_threshold_ms;
+    (void)qpc_freq;
+    return true;
+#else
+    if (trigger.target_pid == 0 || !context.kernel_cswitch_active) return true;  // waits were not observed
+    const double enough_ms = trigger.duration_ms > 0.0
+        ? std::min(trigger.duration_ms / 2.0, static_cast<double>(disk_threshold_ms))
+        : 0.0;
+    return std::any_of(snapshot.begin(), snapshot.end(), [&](const EtwEventRecord& rec) {
+        if (static_cast<EventCategory>(rec.category) != EventCategory::DISK || rec.event_id != DISK_THREAD_WAIT_ID ||
+            rec.pid != trigger.target_pid) {
+            return false;
+        }
+        const double wait_ms = static_cast<double>(rec.duration_us) / 1000.0;
+        const double end_ms = rec.qpc_timestamp >= trigger.trigger_timestamp_qpc
+            ? qpc_delta_to_ms(rec.qpc_timestamp - trigger.trigger_timestamp_qpc, qpc_freq)
+            : -qpc_delta_to_ms(trigger.trigger_timestamp_qpc - rec.qpc_timestamp, qpc_freq);
+        return wait_ms >= enough_ms && is_within_slow_frame(end_ms, trigger.duration_ms) && end_ms - wait_ms <= 0.0;
+    });
+#endif
+}
+
+} // namespace
 
 namespace detail {
 
@@ -518,6 +574,8 @@ DiagnosticReport CorrelationEngine::correlate(
 
     std::array<uint64_t, 256> core_cswitch_preempt_us{};
     uint64_t target_thread_preempt_us = 0;
+    std::unordered_map<uint32_t, uint64_t> thread_preempt_us;  // of the target, when neither its thread nor its CPU is known
+    const bool has_unknown_cpu = trigger.target_tid == 0 && trigger.cpu_index == UNKNOWN_CPU_INDEX;
     // Track latest observed resumption QPC per TID across all CSWITCH records in snapshot (C2-6)
     std::unordered_map<uint32_t, uint64_t> max_resumption_qpc;
 
@@ -531,6 +589,7 @@ DiagnosticReport CorrelationEngine::correlate(
             : -qpc_delta_to_ms(trigger.trigger_timestamp_qpc - rec.qpc_timestamp, qpc_freq);
         const double start_offset_ms = offset_ms - (static_cast<double>(rec.duration_us) / 1000.0);
         const bool overlaps_corr_window = (start_offset_ms <= corr_post_limit_ms);
+        const bool counts_as_preemption = overlaps_corr_window && is_within_slow_frame(offset_ms, trigger.duration_ms);
 
         switch (static_cast<EventCategory>(rec.category)) {
             case EventCategory::DXGI:
@@ -605,15 +664,16 @@ DiagnosticReport CorrelationEngine::correlate(
                 if (rec.qpc_timestamp > max_ts) {
                     max_ts = rec.qpc_timestamp;
                 }
-                if (overlaps_corr_window && !(rec.flags & EventFlags::CSWITCH_VOLUNTARY)) {
+                if (counts_as_preemption && !(rec.flags & EventFlags::CSWITCH_VOLUNTARY)) {
                     if (trigger.target_pid == 0 || rec.pid == trigger.target_pid) {
                         core_cswitch_preempt_us[rec.cpu_index] += rec.duration_us;
+                        if (has_unknown_cpu) thread_preempt_us[rec.tid] += rec.duration_us;
                     }
                 }
                 if (overlaps_corr_window) {
                     if (trigger.target_tid != 0) {
                         if (rec.tid == trigger.target_tid && !(rec.flags & EventFlags::CSWITCH_VOLUNTARY)) {
-                            target_thread_preempt_us += rec.duration_us;
+                            if (counts_as_preemption) target_thread_preempt_us += rec.duration_us;
                             if (rec.duration_us >= (thresholds_.cswitch_preempt_ms * 1000)) {
                                 cswitch_candidates.push_back({ rec, offset_ms, true });
                             }
@@ -720,11 +780,15 @@ DiagnosticReport CorrelationEngine::correlate(
     std::vector<Diagnosis> hypotheses;
     constexpr size_t MAX_EVIDENCE_ITEMS = 10;
 
+    uint64_t worst_thread_preempt_us = 0;
+    for (const auto& [tid, preempt_us] : thread_preempt_us) worst_thread_preempt_us = std::max(worst_thread_preempt_us, preempt_us);
+
     const bool no_cumulative_preemption =
         !provider_ctx.kernel_cswitch_active
         || (trigger.target_tid != 0
             ? (target_thread_preempt_us < (thresholds_.cswitch_preempt_ms * 1000))
-            : (core_cswitch_preempt_us[trigger.cpu_index] < (thresholds_.cswitch_preempt_ms * 1000)));
+            : ((has_unknown_cpu ? worst_thread_preempt_us : core_cswitch_preempt_us[trigger.cpu_index]) <
+               (thresholds_.cswitch_preempt_ms * 1000)));
 
     // 2. Evaluate DPC / ISR Anomaly Hypothesis
     if (!dpc_candidates.empty()) {
@@ -765,6 +829,16 @@ DiagnosticReport CorrelationEngine::correlate(
     }
 
     // 3. Evaluate Disk I/O Stall Hypothesis
+    std::optional<Diagnosis> bystander_disk;  // busy, but not seen to hold the target up: listed last
+    const auto is_foreign_disk = [&](const DiskCandidate& c) noexcept { return c.record.pid != trigger.target_pid; };
+    if (std::any_of(disk_candidates.begin(), disk_candidates.end(), is_foreign_disk) &&
+        !can_blame_foreign_disk(snapshot, trigger, provider_ctx, thresholds_.disk_threshold_ms, qpc_freq)) {
+        if (std::all_of(disk_candidates.begin(), disk_candidates.end(), is_foreign_disk)) {
+            bystander_disk.emplace();
+        } else {
+            std::erase_if(disk_candidates, is_foreign_disk);
+        }
+    }
     if (!disk_candidates.empty()) {
         auto disk_score = [&](const DiskCandidate& c) noexcept {
             const double lat = c.record.duration_us / 1000.0;
@@ -813,7 +887,12 @@ DiagnosticReport CorrelationEngine::correlate(
             diag.evidence.push_back(std::move(ev));
         }
 
-        hypotheses.push_back(std::move(diag));
+        if (bystander_disk) {
+            diag.summary += BYSTANDER_DISK_NOTE;
+            bystander_disk = std::move(diag);
+        } else {
+            hypotheses.push_back(std::move(diag));
+        }
     }
 
     // 4. Evaluate Context Switch Preemption Hypothesis
@@ -1637,6 +1716,10 @@ DiagnosticReport CorrelationEngine::correlate(
     std::stable_sort(hypotheses.begin(), hypotheses.end(), [](const Diagnosis& a, const Diagnosis& b) {
         return a.confidence > b.confidence;
     });
+    if (bystander_disk) {
+        bystander_disk->confidence = std::min({bystander_disk->confidence, hypotheses.back().confidence, BYSTANDER_DISK_CAP});
+        hypotheses.push_back(std::move(*bystander_disk));
+    }
 
     for (size_t i = 0; i < hypotheses.size(); ++i) {
         hypotheses[i].rank = static_cast<uint32_t>(i + 1);

@@ -12,7 +12,7 @@
 
 namespace stuttometer::launcher {
 
-enum class FrameMode { PROBE, MANGOHUD };
+enum class FrameMode { PROBE, KERNEL, MANGOHUD };
 
 struct CaptureRequest {
     bool disclaimer_accepted{false};

@@ -19,6 +19,9 @@ public:
     // Emits the episodes that ended before now_ns. Called after every drain.
     void flush_episodes(uint64_t now_ns) noexcept;
 
+    // Emits every open episode as it stood at until_ns: a snapshot up to there must not miss a cause that goes on.
+    void close_episodes(uint64_t until_ns) noexcept;
+
 private:
     // Consecutive events of one thread that only matter together.
     struct Episode {
@@ -40,6 +43,7 @@ private:
     void on_physical_stall(const stt_event& event) noexcept;
     void extend(EpisodeTable& table, const stt_event& event, uint64_t gap_ns, Finish finish) noexcept;
     void flush(EpisodeTable& table, uint64_t now_ns, uint64_t gap_ns, Finish finish) noexcept;
+    void close(EpisodeTable& table, uint64_t until_ns, Finish finish) noexcept;
     void finish_growth(Episode& episode) noexcept;
     void finish_faults(Episode& episode) noexcept;
     void finish_io_wait(Episode& episode) noexcept;

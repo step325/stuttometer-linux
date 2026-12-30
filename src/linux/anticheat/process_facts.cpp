@@ -3,9 +3,11 @@
 
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <climits>
 #include <fstream>
 #include <functional>
+#include <thread>
 
 #include <unistd.h>
 
@@ -17,6 +19,8 @@ constexpr size_t MAX_ENVIRONMENT_BYTES = 4 << 20;  // the kernel allows more: su
 constexpr size_t MAX_ARGUMENTS_BYTES = 1 << 20;
 constexpr size_t MAX_LINE_BYTES = 8192;
 constexpr size_t MAX_LINES = 262'144;
+constexpr int EXEC_ATTEMPTS = 20;
+constexpr std::chrono::milliseconds EXEC_PAUSE{1};
 constexpr std::string_view DELETED_SUFFIX = " (deleted)";
 
 // nullopt when the file cannot be read, or is larger than the limit.
@@ -98,13 +102,20 @@ ProcessFacts read_process_facts(uint32_t pid) {
     ProcessFacts facts;
     facts.executable = read_link(dir + "/exe");
     facts.working_dir = read_link(dir + "/cwd");
-    if (const auto text = read_whole(dir + "/cmdline", MAX_ARGUMENTS_BYTES)) {
-        for_each_item(*text, [&](std::string_view item) { facts.arguments.emplace_back(item); });
+    // Right after an exec both texts are empty for a moment. Taken as they are, a game known only by its Steam
+    // number would pass. Really empty arguments do not exist, a really empty environment does.
+    std::optional<std::string> arguments, environment;
+    for (int attempt = 0; attempt < EXEC_ATTEMPTS; ++attempt) {
+        if (attempt > 0) std::this_thread::sleep_for(EXEC_PAUSE);
+        arguments = read_whole(dir + "/cmdline", MAX_ARGUMENTS_BYTES);
+        environment = read_whole(dir + "/environ", MAX_ENVIRONMENT_BYTES);
+        if (!arguments || !environment || (!arguments->empty() && !environment->empty())) break;
     }
-    const auto environment = read_whole(dir + "/environ", MAX_ENVIRONMENT_BYTES);
+    if (arguments) for_each_item(*arguments, [&](std::string_view item) { facts.arguments.emplace_back(item); });
     if (environment) parse_environment(*environment, facts);
     auto files = read_mapped_files(pid);
-    facts.readable = environment.has_value() && files.has_value() && !facts.executable.empty();
+    const bool is_started = !arguments || !arguments->empty();
+    facts.readable = is_started && environment.has_value() && files.has_value() && !facts.executable.empty();
     if (files) facts.mapped_files = std::move(*files);
     return facts;
 }

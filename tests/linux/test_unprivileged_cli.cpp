@@ -94,7 +94,7 @@ void test_help_describes_this_platform(const fs::path& dir) {
         STUTTO_ASSERT_MSG(help.find(word) == std::string::npos, word);
     }
     STUTTO_ASSERT(count > 20);
-    for (const char* option : {"--run-as USER", "--refresh-hz", "--frame-source probe|mangohud", "--check-game DIR",
+    for (const char* option : {"--run-as USER", "--refresh-hz", "--frame-source probe|kernel|mangohud", "--check-game DIR",
                                "--check-pid PID", "--disclaimer", "eBPF", "No effect: GPU memory eviction"}) {
         STUTTO_ASSERT_MSG(help.find(option) != std::string::npos, option);
     }

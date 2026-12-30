@@ -34,7 +34,7 @@ foreach(_dir ${STUTTO_LIBBPF_INCLUDE_DIRS})  # libbpf outside /usr/include
   list(APPEND _bpf_flags -I${_dir})
 endforeach()
 set(_skeletons)
-foreach(_name frames process audio sched irq block memory)
+foreach(_name frames process audio sched irq block memory present)
   # The unstripped object is temporary; BTF and relocations stay after llvm-strip -g.
   add_custom_command(
     OUTPUT ${_bpf_out}/${_name}.bpf.o ${_bpf_out}/${_name}.skel.h

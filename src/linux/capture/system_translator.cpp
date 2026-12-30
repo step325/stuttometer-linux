@@ -177,6 +177,17 @@ void SystemTranslator::flush(EpisodeTable& table, uint64_t now_ns, uint64_t gap_
     }
 }
 
+void SystemTranslator::close(EpisodeTable& table, uint64_t until_ns, Finish finish) noexcept {
+    for (Episode& episode : table) {
+        if (!episode.active || episode.start_ns >= until_ns) continue;
+        // What came after the limit is taken off the sum: it belongs to a later report.
+        const uint64_t beyond_ns = episode.last.ts_ns - std::min<uint64_t>(episode.last.ts_ns, until_ns);
+        episode.last.ts_ns -= beyond_ns;
+        episode.total_ns -= std::min(beyond_ns, episode.total_ns);
+        (this->*finish)(episode);
+    }
+}
+
 void SystemTranslator::on_growth(const stt_event& event) noexcept {
     extend(growths_, event, GROWTH_GAP_NS, &SystemTranslator::finish_growth);
 }
@@ -197,6 +208,13 @@ void SystemTranslator::flush_episodes(uint64_t now_ns) noexcept {
     flush(faults_, now_ns, FAULT_GAP_NS, &SystemTranslator::finish_faults);
     flush(io_waits_, now_ns, IO_WAIT_GAP_NS, &SystemTranslator::finish_io_wait);
     flush(preemptions_, now_ns, PREEMPTION_GAP_NS, &SystemTranslator::finish_preemption);
+}
+
+void SystemTranslator::close_episodes(uint64_t until_ns) noexcept {
+    close(growths_, until_ns, &SystemTranslator::finish_growth);
+    close(faults_, until_ns, &SystemTranslator::finish_faults);
+    close(io_waits_, until_ns, &SystemTranslator::finish_io_wait);
+    close(preemptions_, until_ns, &SystemTranslator::finish_preemption);
 }
 
 } // namespace stuttometer::linux_port

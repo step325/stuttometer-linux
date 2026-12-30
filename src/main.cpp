@@ -486,7 +486,7 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
 
         const uint64_t session_start_qpc = stuttometer::get_current_qpc();
         uint32_t report_count = 0;
-        uint32_t bundle_report_count = 0;
+        std::atomic<uint32_t> bundle_report_count{0};  // written ones: counted by the thread that writes them
         uint32_t loop_counter = 0;
 
         // Dedicated background thread for CLI process name watcher (eliminates main loop jitter)
@@ -588,7 +588,12 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
                                   << stuttometer::platform_text("continuing in DEGRADED KERNEL-ONLY mode (DXGI Present, Audio, DxgKrnl, and DWM disabled).\n");
                     }
                 }
-                if (!session_mgr.is_user_session_active() && !session_mgr.is_kernel_session_active()) {
+#if defined(_WIN32)
+                const bool can_report = session_mgr.is_user_session_active() || session_mgr.is_kernel_session_active();
+#else
+                const bool can_report = session_mgr.is_user_session_active();  // only frames and audio start a report
+#endif
+                if (!can_report) {
                     std::cerr << stuttometer::platform_text("error: [STUTTOMETER] All active ETW trace consumers terminated unexpectedly. Stopping monitoring.\n");
                     exit_code = 1;
                     break;
@@ -688,14 +693,16 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
                         if (bundle_writer.is_open()) {
                             const bool enqueued = async_writer.enqueue([report_copy = std::move(report),
                                                                         redact,
+                                                                        &bundle_report_count,
                                                                         &bundle_writer]() {
-                                if (bundle_writer.is_open() && !bundle_writer.write_report(report_copy, redact)) {
+                                if (!bundle_writer.is_open()) return;
+                                if (bundle_writer.write_report(report_copy, redact)) {
+                                    ++bundle_report_count;
+                                } else {
                                     std::cerr << "error: [STUTTOMETER] Failed to append report to session bundle\n";
                                 }
                             });
-                            if (enqueued) {
-                                ++bundle_report_count;
-                            } else {
+                            if (!enqueued) {
                                 std::cerr << "warn: [STUTTOMETER] Background report writer queue full; suppressed transition was dropped from session bundle.\n";
                             }
                         }
@@ -726,6 +733,7 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
                                                                         redact,
                                                                         &reporter,
                                                                         &per_trigger_remapper,
+                                                                        &bundle_report_count,
                                                                         &bundle_writer]() {
                                 if (!output_file.empty()) {
                                     // Standalone overwritten --output file uses a fresh local remapper (nullptr)
@@ -739,7 +747,9 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
                                     }
                                 }
                                 if (bundle_open && bundle_writer.is_open()) {
-                                    if (!bundle_writer.write_report(report_copy, redact)) {
+                                    if (bundle_writer.write_report(report_copy, redact)) {
+                                        ++bundle_report_count;
+                                    } else {
                                         std::cerr << "error: [STUTTOMETER] Failed to append report to session bundle\n";
                                     }
                                 }
@@ -749,11 +759,7 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
                                         "error: [STUTTOMETER] ", redact ? &per_trigger_remapper : nullptr);
                                 }
                             });
-                            if (enqueued) {
-                                if (bundle_open) {
-                                    ++bundle_report_count;
-                                }
-                            } else {
+                            if (!enqueued) {
                                 std::cerr << "warn: [STUTTOMETER] Background report writer queue full; report #"
                                           << (seq_idx + 1) << " was dropped from disk output.\n";
                             }
@@ -785,7 +791,7 @@ static int run_stuttometer_cli(int argc, const char* const* argv) {
         }
         if (bundle_writer.is_open()) {
             const double session_dur_ms = stuttometer::qpc_delta_to_ms(stuttometer::get_current_qpc() - session_start_qpc, qpc_freq);
-            bundle_writer.write_cli_summary(bundle_report_count, session_dur_ms);
+            bundle_writer.write_cli_summary(bundle_report_count.load(), session_dur_ms);
             bundle_writer.close();
         }
         if (ndjson_writer) {

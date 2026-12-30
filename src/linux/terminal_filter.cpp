@@ -38,7 +38,11 @@ void redact_error_messages(bool enabled) noexcept {
 }
 
 bool has_redact_option(int argc, const char* const* argv) noexcept {
-    return std::any_of(argv, argv + argc, [](std::string_view option) { return option == "--redact"; });
+    // Also -r alone or among other short options. A value that looks like one hides more than asked, never less.
+    return std::any_of(argv, argv + argc, [](std::string_view option) {
+        if (option.starts_with("--")) return option == "--redact" || option.starts_with("--redact=");
+        return option.starts_with('-') && option.find('r') != std::string_view::npos;
+    });
 }
 
 TerminalFilter::~TerminalFilter() {

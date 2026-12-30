@@ -12,6 +12,12 @@ namespace {
 
 constexpr int CELL_PADDING = 6;  // of the table: its text stands below that of the trace
 
+const char* text_without_stutters(bool is_running, FrameSight sight) {
+    if (is_running) return sight == FrameSight::DOUBT ? text::NO_FRAMES : text::NO_STUTTERS;
+    if (sight == FrameSight::WATCHING) return text::NO_STUTTERS_AT_END;
+    return sight == FrameSight::DOUBT ? text::NO_FRAMES_AT_END : text::NO_GAME_AT_END;
+}
+
 } // namespace
 
 StutterPanel::StutterPanel(QWidget* parent)
@@ -42,6 +48,7 @@ StutterPanel::StutterPanel(QWidget* parent)
 void StutterPanel::begin() {
     table_->setRowCount(0);
     trace_->begin();
+    sight_ = FrameSight::WAITING;
     show_answer();
 }
 
@@ -55,11 +62,17 @@ void StutterPanel::set_running(bool is_running) {
     show_answer();
 }
 
+void StutterPanel::set_sight(FrameSight sight) {
+    if (sight_ == sight) return;
+    sight_ = sight;
+    show_answer();
+}
+
 void StutterPanel::show_answer() {
     const std::vector<Lane> lanes = trace_->model().lanes(0);
     table_block_->setVisible(!lanes.empty());
     if (lanes.empty()) {
-        answer_->setText(say(clock_.isActive() ? text::NO_STUTTERS : text::NO_STUTTERS_AT_END));
+        answer_->setText(say(text_without_stutters(clock_.isActive(), sight_)));
         return;
     }
     answer_->setText(say(text::LEADING_CAUSE).arg(lanes.front().cause, QString::number(lanes.front().count), QString::number(total())));

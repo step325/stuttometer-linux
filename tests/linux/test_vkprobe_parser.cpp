@@ -145,6 +145,10 @@ static void test_samplers(const std::filesystem::path& dir) {
     const auto hot = thermal.sample(2);
     STUTTO_ASSERT(hot.size() == 1 && hot[0].auxiliary_data == 2 && hot[0].cpu_index == 1 && hot[0].event_id == 37);
     STUTTO_ASSERT(thermal.sample(3).empty());
+    write_file(cpu / "cpu1/thermal_throttle/core_throttle_total_time_ms", "1701\n");
+    STUTTO_ASSERT(thermal.sample(4).empty());  // 1 ms explains no stutter
+    write_file(cpu / "cpu1/thermal_throttle/core_throttle_total_time_ms", "1741\n");
+    STUTTO_ASSERT(thermal.sample(5).size() == 1);
 }
 
 int main() {

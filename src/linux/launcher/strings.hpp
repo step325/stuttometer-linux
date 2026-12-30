@@ -36,10 +36,10 @@ inline constexpr char RISK_CHECK_TITLE[] = "The check";
 inline constexpr char RISK_CHECK[] =
     "Stuttometer blocks the probe when it recognizes an anti-cheat, and when it cannot check a game. "
     "It does not know every anti-cheat: \"not recognized\" does not mean \"not there\".";
-inline constexpr char RISK_MANGOHUD_TITLE[] = "MangoHud";
+inline constexpr char RISK_MANGOHUD_TITLE[] = "Without the probe";
 inline constexpr char RISK_MANGOHUD[] =
-    "Those games can still be captured without the probe, with MangoHud. MangoHud is loaded into the game too, so nobody can promise "
-    "that an anti-cheat accepts it. Stuttometer hides nothing from an anti-cheat.";
+    "Those games can still be captured without the probe: from the kernel, with an NVIDIA card, or with MangoHud, which is itself loaded "
+    "into the game. Nobody can promise that an anti-cheat accepts either. Stuttometer hides nothing from an anti-cheat.";
 inline constexpr char RISK_YOURS_TITLE[] = "Your part";
 inline constexpr char DISCLAIMER_CHECKBOX[] = "I have read this. I use Stuttometer with my own games and accounts, at my own risk.";
 inline constexpr char DISCLAIMER_ACCEPT[] = "Accept and choose a game";
@@ -73,14 +73,14 @@ inline constexpr char VERDICT_PENDING_DETAIL[] = "You can start a capture when t
 inline constexpr char VERDICT_NONE[] = "No anti-cheat recognized in %1";
 inline constexpr char VERDICT_NONE_DETAIL[] =
     "You can use the probe. But \"not recognized\" does not mean \"not there\": if you know that this game has an anti-cheat, "
-    "choose MangoHud.";
+    "choose one of the other two ways.";
 inline constexpr char VERDICT_ANTI_CHEAT[] = "%1 has an anti-cheat: %2";
 inline constexpr char VERDICT_ANTI_CHEAT_UNNAMED[] = "%1 has an anti-cheat";
 inline constexpr char VERDICT_ANTI_CHEAT_DETAIL[] =
-    "The probe is blocked, because it could get your account banned. You can capture with MangoHud.";
+    "The probe is blocked, because it could get your account banned. You can capture without it.";
 inline constexpr char VERDICT_UNDETERMINED[] = "%1 could not be checked";
 inline constexpr char VERDICT_UNDETERMINED_DETAIL[] =
-    "It may have an anti-cheat, so the probe is blocked. You can capture with MangoHud.";
+    "It may have an anti-cheat, so the probe is blocked. You can capture without it.";
 inline constexpr char VERDICT_NO_ANSWER[] = "The stuttometer program gave no valid answer about this game.";
 inline constexpr char VERDICT_FROM_CAPTURE[] = "This came up in a capture, which was stopped.";
 
@@ -90,6 +90,9 @@ inline constexpr char MODE_PROBE[] = "The probe";
 inline constexpr char MODE_PROBE_DETAIL[] = "Finds every cause, shader compilation included.";
 inline constexpr char MODE_PROBE_BLOCKED[] = "Blocked for this game.";
 inline constexpr char MODE_PROBE_WAITING[] = "Blocked until the check has finished.";
+inline constexpr char MODE_KERNEL[] = "The kernel, without the probe";
+inline constexpr char MODE_KERNEL_DETAIL[] = "New. Nothing is placed in the game. Cannot see shader compilation.";
+inline constexpr char MODE_KERNEL_MISSING[] = "Needs the NVIDIA driver, which is not in use here.";
 inline constexpr char MODE_MANGOHUD[] = "MangoHud, without the probe";
 inline constexpr char MODE_MANGOHUD_DETAIL[] = "Stuttometer does not touch the game, and cannot see shader compilation.";
 inline constexpr char MANGOHUD_STEP_1[] = "1. In Steam, open the Properties of the game and paste this line into Launch Options:";

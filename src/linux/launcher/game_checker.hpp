@@ -18,6 +18,7 @@ public:
 
     void check(const CheckTarget& target);        // after those that wait
     void check_first(const CheckTarget& target);  // before those that wait
+    void set_paused(bool paused);                 // the check that runs goes on to its end
 
 signals:
     void answered(const stuttometer::launcher::GameVerdict& verdict);
@@ -30,6 +31,7 @@ private:
     QList<CheckTarget> waiting_;
     CheckTarget current_;
     bool busy_{false};
+    bool paused_{false};
 };
 
 } // namespace stuttometer::launcher

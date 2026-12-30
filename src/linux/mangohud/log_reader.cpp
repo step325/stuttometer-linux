@@ -6,8 +6,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "stuttometer/privilege_utils.hpp"
-
 namespace stuttometer::linux_port {
 
 namespace {
@@ -66,7 +64,7 @@ void MangoHudLogReader::poll(Emit emit, void* context) noexcept {
         const size_t space = buffer_.size() - used_;
         const ssize_t count = pread(file_.get(), buffer_.data() + used_, space, static_cast<off_t>(offset_));
         if (count <= 0) return;
-        const uint64_t read_ns = get_current_qpc();
+        const uint64_t read_ns = now_();
         offset_ += static_cast<uint64_t>(count);
         used_ += static_cast<size_t>(count);
         split_lines(read_ns, emit, context);

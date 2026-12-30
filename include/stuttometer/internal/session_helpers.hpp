@@ -120,8 +120,14 @@ inline void capture_trigger_snapshot(
     uint64_t& out_drops)
 {
     session_mgr.flush_buffers();
+#if defined(_WIN32)
+    const auto is_drained = [&] { return session_mgr.last_processed_qpc() >= to_qpc; };
+#else
+    session_mgr.close_open_episodes(to_qpc);
+    const auto is_drained = [&] { return session_mgr.last_processed_qpc() >= to_qpc && !session_mgr.has_open_request(); };
+#endif
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(POST_TRIGGER_DRAIN_BUDGET_MS);
-    while (session_mgr.last_processed_qpc() < to_qpc && std::chrono::steady_clock::now() < deadline) {
+    while (!is_drained() && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(POST_TRIGGER_DRAIN_STEP_MS));
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(POST_TRIGGER_DRAIN_STEP_MS));
@@ -149,6 +155,8 @@ inline void save_per_trigger_reports(
     const std::string csv_name = "stutto_pacing_" + std::to_string(report_count + 1) + "_" + std::to_string(current_qpc) + ".csv";
     if (csv::export_to_file(report, dir / csv_name)) {
         rotate_directory_by_prefix(dir, "stutto_pacing_", ".csv", 100);
+    } else {
+        std::cerr << log_prefix << "Failed to export CSV to '" << path_text(dir / csv_name) << "'\n";
     }
 }
 

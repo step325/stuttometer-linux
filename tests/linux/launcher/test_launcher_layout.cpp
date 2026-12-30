@@ -85,7 +85,7 @@ private slots:
         for (const char* game : {"Alpha Quest", "Beta Arena", "Gamma Doubt"}) {
             select(game);
             QTest::qWait(20);
-            for (const char* name : {"mode_probe", "mode_mangohud", "process_name", "refresh_rate", "report_folder", "redact"}) {
+            for (const char* name : {"mode_probe", "mode_kernel", "mode_mangohud", "process_name", "refresh_rate", "report_folder", "redact"}) {
                 QVERIFY2(std::abs(left(name) - left("verdict_title")) <= 2, name);
             }
         }

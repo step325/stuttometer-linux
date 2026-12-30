@@ -11,6 +11,9 @@
 
 #include "stt_common.bpf.h"
 
+/* No call that is still running is older: the entry belongs to a killed thread whose id was used again. */
+#define CALL_LIMIT_NS (60ULL * 1000 * 1000 * 1000)
+
 struct call_state {
 	__u64 start_ns;
 	__u64 sp;
@@ -56,9 +59,9 @@ static __always_inline int enter_call(struct pt_regs *ctx, __u32 slot, __u64 api
 	struct call_state *state = bpf_map_lookup_elem(&calls, &key);
 
 	/* A stale entry (missed return) sits at or below the new call's stack pointer. */
-	if (state && fresh.sp < state->sp)
-		return 0;
 	fresh.start_ns = bpf_ktime_get_ns();
+	if (state && fresh.sp < state->sp && fresh.start_ns - state->start_ns < CALL_LIMIT_NS)
+		return 0;
 	if (bpf_map_update_elem(&calls, &key, &fresh, BPF_ANY))
 		stt_count(STT_CNT_MAP_FULL);
 	return 0;

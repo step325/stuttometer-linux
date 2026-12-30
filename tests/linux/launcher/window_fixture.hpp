@@ -40,8 +40,9 @@ protected:
     std::unique_ptr<MainWindow> window_;
 
     QString program_;  // the capture program of the next window
+    bool has_nvidia_driver_{true};
 
-    LauncherSettings settings() const { return {{program_, fake_programs().starter}, dir_->path(), dir_->path() + "/launcher.conf"}; }
+    LauncherSettings settings() const { return {{program_, fake_programs().starter}, dir_->path(), dir_->path() + "/launcher.conf", has_nvidia_driver_}; }
 
     void open(bool accept) {
         window_ = std::make_unique<MainWindow>(settings());
@@ -65,6 +66,7 @@ private slots:
     void init() {
         clear_fake_settings();
         program_ = fake_programs().capture;
+        has_nvidia_driver_ = true;
         dir_ = std::make_unique<QTemporaryDir>();
         add_game(dir_->path(), "10", "Alpha Quest", "none");
         add_game(dir_->path(), "20", "Beta Arena", "anti_cheat");

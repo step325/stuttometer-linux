@@ -1,5 +1,6 @@
 // Stands in for stuttometer in the launcher tests: same options, codes and messages, no capture.
 // FAKE_LOG: file that receives the arguments of a capture, one on each line.
+// FAKE_LINES: more messages of a capture, one each line.
 // FAKE_CAPTURE: "exit N" ends the capture at once with that code, "deaf" ignores SIGINT.
 
 #include <csignal>
@@ -52,6 +53,12 @@ int capture(int argc, char** argv) {
     std::signal(SIGINT, mode == "deaf" ? SIG_IGN : +[](int) { g_stop = 1; });
     // Not flushed, like the real program: it must still arrive at once.
     std::printf("info: [STUTTOMETER] Active. Monitoring frame delivery (Mode: hybrid)...\n");
+    if (const std::string lines = variable("FAKE_LINES"); !lines.empty()) {
+        std::fflush(stdout);
+        usleep(50'000);  // they come after the start, like the real ones
+        std::fputs(lines.c_str(), stdout);
+        std::fflush(stdout);
+    }
     if (mode.rfind("exit ", 0) == 0) return std::atoi(mode.c_str() + 5);
     while (g_stop == 0) usleep(5'000);
     std::printf("info: [STUTTOMETER] Done. Total reports generated: 0\n");

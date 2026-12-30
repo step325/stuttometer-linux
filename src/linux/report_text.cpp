@@ -4,6 +4,7 @@
 #include <sstream>
 
 #include "stuttometer/internal/platform_text.hpp"
+#include "stuttometer/linux/frame_source.hpp"
 #include "stuttometer/privilege_utils.hpp"
 
 namespace stuttometer::linux_port {
@@ -91,7 +92,9 @@ std::string localized_module(const EvidenceItem& item) {
 // These two causes are named because no other was seen, and one kind could not be seen.
 void add_unobserved_pipelines(Diagnosis& item) {
     if (item.hypothesis != "gpu_pipeline_stall" && item.hypothesis != "unprofiled_hardware_or_smi_stall") return;
-    item.summary += " Shader compilation is not observed when the frames come from the MangoHud log: it may be the cause.";
+    const bool is_kernel = selected_frame_source() == FrameSource::KERNEL;
+    item.summary += std::string(" Shader compilation is not observed when the frames come from the ") +
+                    (is_kernel ? "kernel" : "MangoHud log") + ": it may be the cause.";
 }
 
 void localize_evidence(EvidenceItem& item) {

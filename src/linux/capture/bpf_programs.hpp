@@ -18,8 +18,8 @@ struct bpf_object;
 
 namespace stuttometer::linux_port {
 
-enum class Subsystem : uint8_t { FRAMES, PROCESS, AUDIO, SCHED, IRQ, BLOCK, MEMORY };
-inline constexpr size_t SUBSYSTEM_COUNT = 7;
+enum class Subsystem : uint8_t { FRAMES, PROCESS, AUDIO, SCHED, IRQ, BLOCK, MEMORY, PRESENT };
+inline constexpr size_t SUBSYSTEM_COUNT = 8;
 
 const char* subsystem_name(Subsystem subsystem) noexcept;
 
