@@ -131,6 +131,8 @@ for name in stuttometer stuttometer-vkprobe stuttometer-launcher; do
     [[ "$name" == stuttometer-vkprobe ]] || check_cxx_hardening "$name" "$file"
 done
 report "stuttometer-launcher.desktop: starts the launcher" "$(has '^Exec=stuttometer-launcher$' "$dir/stuttometer-launcher.desktop")"
+report "stuttometer.svg: the icon that the menu entry names" "$(has '^Icon=stuttometer$' "$dir/stuttometer-launcher.desktop")"
+report "stuttometer.svg: there" "$(has "<svg " "$dir/stuttometer.svg")"
 
 if (cd -- "$dir" && sha256sum --quiet -c SHA256SUMS) >/dev/null 2>&1; then
     report "SHA256SUMS" 0

@@ -90,7 +90,7 @@ menu="$HOME/.local/share/applications/stuttometer-launcher.desktop"
 make_launcher() { # text command
     printf '#!/bin/sh\n# %s\n%s\n' "$1" "$2" >"$archive/stuttometer-launcher"
 }
-cp -- "$source_dir/packaging/linux/stuttometer-launcher.desktop" "$archive/"
+cp -- "$source_dir/packaging/linux/stuttometer-launcher.desktop" "$source_dir/packaging/linux/stuttometer.svg" "$archive/"
 missing="$archive/stuttometer-launcher: error while loading shared libraries: libQt6Widgets.so.6: cannot open"
 make_launcher old "echo '$missing' >&2; exit 127"
 make_archive four
@@ -108,6 +108,8 @@ check "launcher" "0 755 644" "$rc $(stat -c %a "$bin/stuttometer-launcher" "$men
 check "launcher: the menu entry does not need PATH" "Exec=\"$bin/stuttometer-launcher\"" "$(grep ^Exec= "$menu")"
 check "launcher: the rest of the entry is unchanged" "$(grep -v ^Exec= "$archive/stuttometer-launcher.desktop")" "$(grep -v ^Exec= "$menu")"
 run "$archive/install.sh"
+check "launcher: its icon" "$(cat "$archive/stuttometer.svg")" \
+    "$(cat "$HOME/.local/share/icons/hicolor/scalable/apps/$(sed -n 's/^Icon=//p' "$menu").svg")"
 check "launcher: again" "0 yes" "$rc $(says "replaced $menu")"
 make_launcher old "exit 1"
 make_archive four

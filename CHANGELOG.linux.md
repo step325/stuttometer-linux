@@ -4,6 +4,10 @@ One entry for every release of this fork, newest first. The first part of a vers
 [original](https://github.com/xdr0p/stuttometer), the number after `-linux.` counts the releases of the fork.
 `packaging/linux/release.sh` refuses a version without an entry here, and the entry becomes the text of the release.
 
+## 0.16.2-linux.5
+
+- **An icon** of its own for the launcher in the menu: frames on time, and one that comes late.
+
 ## 0.16.2-linux.4
 
 Frames without touching the game, for NVIDIA cards, and causes that blame the disk less often without a reason. The three ways to see frames

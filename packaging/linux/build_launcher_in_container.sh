@@ -16,7 +16,7 @@ ninja -C "$build" -j "$JOBS" stuttometer-launcher
 
 mkdir -p "$out/stage"
 install -m 755 "$build/stuttometer-launcher" "$out/stage/"
-install -m 644 "$src/packaging/linux/stuttometer-launcher.desktop" "$out/stage/"
+install -m 644 "$src/packaging/linux/stuttometer-launcher.desktop" "$src/packaging/linux/stuttometer.svg" "$out/stage/"
 {
     echo "launcher compiler: $(g++ --version | head -n 1)"
     echo "Debian packages the launcher was built with, all linked dynamically and not in this archive:"

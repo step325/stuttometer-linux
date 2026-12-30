@@ -42,6 +42,7 @@ Done:
 - [x] Version numbers of this fork (`0.16.2-linux.N`), one command to make a release, an installer for the home folder
 - [x] First release published on GitHub: `0.16.2-linux.1`, built by the release workflow and tried in a virtual machine on a
   CPU without AVX
+- [x] An icon of its own, installed with the menu entry of the launcher
 - [x] Launcher as a ready-made program in the release archive, installed with a menu entry where the system has Qt 6.8 or newer
 - [x] The Windows build and its tests still pass with the port (the workflow of the original, on this fork)
 - [x] Live tests on the oldest supported kernel series, 6.6, and on 6.12; on GitHub 6.6 is tried with every push (all cases but `causes`)
@@ -216,7 +217,8 @@ ninja -C build-linux stuttometer-launcher
 ```
 
 To install one that you built, put it in the same folder as `stuttometer` and `stuttometer-vkprobe`; `packaging/linux/stuttometer-launcher.desktop`
-is its menu entry, which finds it in `PATH`. `install.sh` does not replace a launcher that you put there: move it away first. It needs `pkexec` (polkit) to start a capture. Without it, or without the permission, it shows the command for a terminal.
+is its menu entry, which finds it in `PATH`, and
+`packaging/linux/stuttometer.svg` its icon, for `~/.local/share/icons/hicolor/scalable/apps`. `install.sh` does not replace a launcher that you put there: move it away first. It needs `pkexec` (polkit) to start a capture. Without it, or without the permission, it shows the command for a terminal.
 
 It captures in the same three ways as the command line: with the probe, from the kernel (offered with the NVIDIA driver only) or with
 MangoHud, for which it shows the line to paste in Steam.

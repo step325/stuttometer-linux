@@ -33,6 +33,7 @@ files=(
     "stuttometer-vkprobe bin 755 required"
     "stuttometer-launcher bin 755 optional"
     "stuttometer-launcher.desktop share/applications 644 optional"
+    "stuttometer.svg share/icons/hicolor/scalable/apps 644 optional"
 )
 
 hash_of() { sha256sum <"$1" | cut -d' ' -f1; }

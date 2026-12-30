@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Stuttometer</title>
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b4757"/>
+      <stop offset="1" stop-color="#1c232c"/>
+    </linearGradient>
+  </defs>
+  <rect x="11" y="11" width="234" height="234" rx="52" fill="url(#ground)" stroke="#5d6c80" stroke-width="6"/>
+  <!-- Frames on time, one that comes late, frames on time again. -->
+  <g fill="#4cc2f1">
+    <rect x="34" y="140" width="28" height="68" rx="8"/>
+    <rect x="74" y="140" width="28" height="68" rx="8"/>
+    <rect x="154" y="140" width="28" height="68" rx="8"/>
+    <rect x="194" y="140" width="28" height="68" rx="8"/>
+  </g>
+  <rect x="114" y="44" width="28" height="164" rx="8" fill="#ffb02e"/>
+</svg>
