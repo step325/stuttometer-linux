@@ -4,9 +4,10 @@ One entry for every release of this fork, newest first. The first part of a vers
 [original](https://github.com/xdr0p/stuttometer), the number after `-linux.` counts the releases of the fork.
 `packaging/linux/release.sh` refuses a version without an entry here, and the entry becomes the text of the release.
 
-## 0.16.2-linux.5
+## 0.16.2-linux.6
 
-- **An icon** of its own for the launcher in the menu: frames on time, and one that comes late.
+- **An icon** of its own for the launcher, in the menu and in its window: frames on time, and one that comes late.
+- `0.16.2-linux.5` was not published: its window showed no icon until the next login.
 
 ## 0.16.2-linux.4
 

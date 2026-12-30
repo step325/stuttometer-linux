@@ -50,6 +50,9 @@ target_include_directories(stuttometer_launcher PUBLIC ${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(stuttometer_launcher PUBLIC stuttometer_core Qt6::Widgets)
 target_compile_features(stuttometer_launcher PUBLIC cxx_std_20)
 set_target_properties(stuttometer_launcher PROPERTIES AUTOMOC ON)
+# Made from packaging/linux/stuttometer.svg with "rsvg-convert -w SIZE": drawing an SVG would need one more library of Qt.
+qt_add_resources(stuttometer_launcher stuttometer_icons PREFIX /icons BASE src/linux/launcher/icons
+  FILES src/linux/launcher/icons/stuttometer-32.png src/linux/launcher/icons/stuttometer-64.png src/linux/launcher/icons/stuttometer-128.png)
 stuttometer_apply_warnings(stuttometer_launcher)
 
 add_executable(stuttometer-launcher src/linux/launcher/main.cpp)

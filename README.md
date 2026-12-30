@@ -52,13 +52,14 @@ Done:
 - [x] Disk requests of other programs are no longer named first when no thread of the game waited for the disk
 - [x] Launcher tried on a desktop session with the real password prompt and a real game
 - [x] Capture without a probe tried on a real game, with the MangoHud log
+- [x] Launcher: a capture from the kernel tried on a desktop session with a real game, 47 reports in three minutes and no event lost
 - [x] Frame counts compared with MangoHud on a real game (Unity on Proton, NVIDIA, one minute each): 8150 of 8150 with the
   probe, 8548 of 8548 with the log
 
 Next:
 
 - [ ] Frames from the kernel on AMD and Intel cards
-- [ ] Launcher: a capture from the kernel tried on a desktop session with a real game (so far with the probe)
+- [ ] Waits of the game for the disk that ended before the slow frame no longer named as its first cause
 - [ ] Waits for the file system itself, such as a btrfs commit, recognized as the disk
 - [ ] Frame generation, 32-bit games, Steam as Flatpak
 - [ ] Pressure on GPU memory with the NVIDIA driver

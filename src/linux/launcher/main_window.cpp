@@ -4,6 +4,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
+#include <QIcon>
 #include <QUrl>
 
 #include "linux/launcher/files.hpp"
@@ -13,6 +14,13 @@ namespace stuttometer::launcher {
 namespace {
 
 constexpr int DISCLAIMER_TIMEOUT_MS = 10'000;
+
+// From the program itself: a desktop that is running may not notice a new icon in its theme until the next login.
+QIcon program_icon() {
+    QIcon icon;
+    for (const char* size : {"32", "64", "128"}) icon.addFile(QStringLiteral(":/icons/stuttometer-%1.png").arg(QLatin1String(size)));
+    return icon;
+}
 
 const char* title_of(FrameMode mode) {
     switch (mode) {
@@ -35,6 +43,7 @@ MainWindow::MainWindow(LauncherSettings settings, QWidget* parent)
       disclaimer_(new DisclaimerPage), setup_(new SetupPage(settings_.home, settings_.programs.capture, settings_.has_nvidia_driver)),
       capture_page_(new CapturePage) {
     setWindowTitle(say(text::WINDOW_TITLE));
+    setWindowIcon(program_icon());
     resize(1024, 768);
     setMinimumSize(820, 560);
     for (QWidget* page : std::initializer_list<QWidget*>{disclaimer_, setup_, capture_page_}) pages_->addWidget(page);

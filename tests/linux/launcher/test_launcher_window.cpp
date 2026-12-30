@@ -52,6 +52,18 @@ private slots:
         QVERIFY(!find<QCheckBox>(*window_, "agree")->isVisible() && !find<QPushButton>(*window_, "accept_disclaimer")->isVisible());
     }
 
+    // Not that of the theme, which may be missing: the late frame in the middle has its colour at every size.
+    void has_an_icon_of_its_own() {
+        open(false);
+        for (const int size : {16, 32, 64, 128}) {
+            const QImage image = window_->windowIcon().pixmap(size, size).toImage();
+            QCOMPARE(image.size(), QSize(size, size));
+            const QColor late = image.pixelColor(size / 2, size / 2), corner = image.pixelColor(0, 0);
+            QVERIFY2(late.red() > 200 && late.green() > 120 && late.blue() < 120, qPrintable(late.name()));
+            QCOMPARE(corner.alpha(), 0);
+        }
+    }
+
     void the_probe_is_offered_only_when_allowed() {
         open(true);
         select("Alpha Quest");
