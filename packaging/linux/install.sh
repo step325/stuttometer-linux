@@ -83,8 +83,8 @@ fi
 # Everything is checked before the first file is written.
 [[ -f "$here/SHA256SUMS" ]] || fail "SHA256SUMS is missing: unpack the whole archive"
 (cd -- "$here" && sha256sum --quiet --strict -c SHA256SUMS) >&2 || fail "the archive is damaged, nothing was installed"
-staged="$(mktemp -d)" new=""
-trap 'rm -rf -- "${staged:?}"; [[ -z "$new" ]] || rm -f -- "$new"' EXIT
+staged="$(mktemp -d)" new="" half=""
+trap 'rm -rf -- "${staged:?}"; [[ -z "$new" ]] || rm -f -- "$new"; [[ -z "$half" ]] || rm -f -- "$half"' EXIT
 problem="" # of the launcher, which comes before its menu entry in the list
 selected=()
 for entry in "${files[@]}"; do
@@ -124,8 +124,10 @@ for entry in "${selected[@]}"; do
     [[ ! -e "$target" ]] || verb=replaced
     mkdir -p -- "$prefix/$folder"
     # A new file moved into place: a program that is running keeps the old one.
-    install -m "$mode" -- "$staged/$name" "$target.new"
-    mv -f -- "$target.new" "$target"
+    half="$target.new"
+    install -m "$mode" -- "$staged/$name" "$half"
+    mv -f -- "$half" "$target"
+    half=""
     echo "$verb $target"
 done
 # The first line of each file is the new one.

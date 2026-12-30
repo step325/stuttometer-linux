@@ -38,6 +38,12 @@ check "again: says what is replaced" yes "$(says "replaced $bin/stuttometer")"
 check "folder in PATH: no remark" no "$([[ "$out" == *"not in your PATH"* ]] && echo yes || echo no)"
 
 make_archive two
+mkdir "$work/broken"
+printf '#!/bin/sh\nexit 1\n' >"$work/broken/mv"
+chmod 755 "$work/broken/mv"
+run env PATH="$work/broken:$PATH" "$archive/install.sh"
+check "stopped half way: the old program, nothing left over" "1 program one " \
+    "$rc $(cat "$bin/stuttometer") $(find "$HOME" -name '*.new')"
 run "$archive/install.sh"
 check "new version" "0 program two" "$rc $(cat "$bin/stuttometer")"
 
