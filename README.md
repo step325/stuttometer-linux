@@ -47,6 +47,7 @@ Done:
 - [x] Live tests on the oldest supported kernel series, 6.6, and on 6.12; on GitHub 6.6 is tried with every push (all cases but `causes`)
 - [x] Frames from the kernel, without touching the game (`--frame-source kernel`, NVIDIA only): on a real game 8563 frames of the 8563
   that MangoHud counted in one minute; in the launcher and in the live tests too
+- [x] `0.16.2-linux.4` published: archive tried in a virtual machine on Linux 6.6 and 7.4, and on a CPU without AVX
 - [x] Disk requests of other programs are no longer named first when no thread of the game waited for the disk
 - [x] Launcher tried on a desktop session with the real password prompt and a real game
 - [x] Capture without a probe tried on a real game, with the MangoHud log
@@ -78,8 +79,8 @@ Download the archive of the newest version and `SHA256SUMS` from the
 
 ```bash
 sha256sum -c SHA256SUMS                         # the download is complete
-tar -xf stuttometer-0.16.2-linux.3-x86_64.tar.gz
-cd stuttometer-0.16.2-linux.3-x86_64
+tar -xf stuttometer-0.16.2-linux.4-x86_64.tar.gz
+cd stuttometer-0.16.2-linux.4-x86_64
 ./install.sh                                    # copies the programs to ~/.local/bin, without root
 ```
 
