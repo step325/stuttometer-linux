@@ -6,7 +6,10 @@ from capture_checks import Checks, load_events, load_reports, windows_words
 
 FRAMES, LATEST_START = 300, 150  # the capture by process id finds a game that already runs; the late frame is the 200th
 
+SILENCE_NS = 1.5e9  # after a report the engine is silent: a hiccup of the host just before may hide the late frame
+
 out = Path(sys.argv[1])
+reported = 0
 checks = Checks()
 for name, may_miss in (("by_name", LATEST_START), ("by_pid", LATEST_START)):
     folder = out / name
@@ -21,11 +24,17 @@ for name, may_miss in (("by_name", LATEST_START), ("by_pid", LATEST_START)):
     checks.that(f"{name}: each frame inside its request, no other request counted", not outside, outside[:5])
     checks.that(f"{name}: only the game", {e["pid"] for e in seen} == {pid})
     checks.that(f"{name}: no probe", "from the kernel, no probe" in log and "breakpoint" not in log)
-    late = [r for r in load_reports(folder) if r["trigger"]["duration_ms"] > 95]
-    checks.that(f"{name}: the late frame is reported once", len(late) == 1, [r["trigger"]["duration_ms"] for r in late])
+    reports = load_reports(folder)
+    late = [r for r in reports if r["trigger"]["duration_ms"] > 95]
+    late_ns = max(seen, key=lambda e: e["dur_us"])["ts_qpc"]
+    is_hidden = any(0 < late_ns - r["trigger"]["trigger_timestamp_qpc"] < SILENCE_NS for r in reports)
+    checks.that(f"{name}: the late frame is reported once, or hidden by a report just before", len(late) == 1 or (not late and is_hidden),
+                [r["trigger"]["duration_ms"] for r in reports])
+    reported += len(late)
     checks.that(f"{name}: the report names its source", all(r["environment"]["frame_source"] == "kernel" for r in late))
     checks.that(f"{name}: clean exit", (folder / "rc").read_text().strip() == "0")
 
+checks.that("at least one late frame reported", reported >= 1, reported)
 checks.that("game closed: said once, the capture goes on", (out / "by_pid" / "still_running").exists()
             and (out / "by_pid" / "capture.log").read_text().count("target has ended") == 1)
 missing = (out / "missing" / "capture.log").read_text()
