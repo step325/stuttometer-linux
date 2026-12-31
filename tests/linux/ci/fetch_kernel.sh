@@ -18,7 +18,13 @@ fetch_distribution() {
     extra="linux-modules-extra-$release"
     [[ -z "$(apt-cache search --names-only "^$extra\$")" ]] || packages+=("$extra")
 
-    apt-get -o Acquire::Retries=5 download -q "${packages[@]}" >&2
+    # A mirror that sends a few kB/s never fails: once it used up the hour of the whole job.
+    local attempt
+    for attempt in 1 2 3; do
+        timeout 300 apt-get -o Acquire::Retries=5 download -q "${packages[@]}" >&2 && return
+        echo "fetch_kernel: attempt $attempt failed or took more than 5 minutes" >&2
+    done
+    exit 1
 }
 
 # Built by Ubuntu from the unmodified sources. The sums are fixed here: the server is not trusted.
@@ -30,7 +36,7 @@ fetch_oldest() {
 04f7eae581e0be5ab33fcb7cb21013ca60a6dc0fac9bfff425e4fdeb973f9f16  linux-modules-6.6.166-0606166-generic_6.6.166-0606166.202612191447_amd64.deb
 EOF
     while read -r _ package; do
-        curl -fsS --retry 5 -O "$url/$package"
+        curl -fsS --retry 5 --speed-limit 100000 --speed-time 60 -O "$url/$package"
     done <SHA256SUMS
     sha256sum -c SHA256SUMS >&2
 }
