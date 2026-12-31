@@ -50,6 +50,7 @@ Done:
   that MangoHud counted in one minute; in the launcher and in the live tests too
 - [x] `0.16.2-linux.4` published: archive tried in a virtual machine on Linux 6.6 and 7.4, and on a CPU without AVX
 - [x] Disk requests of other programs are no longer named first when no thread of the game waited for the disk
+- [x] What the game itself read or waited for outside the slow frame is no longer named first either
 - [x] Launcher tried on a desktop session with the real password prompt and a real game
 - [x] Capture without a probe tried on a real game, with the MangoHud log
 - [x] Launcher: a capture from the kernel tried on a desktop session with a real game, 47 reports in three minutes and no event lost
@@ -59,7 +60,6 @@ Done:
 Next:
 
 - [ ] Frames from the kernel on AMD and Intel cards
-- [ ] Waits of the game for the disk that ended before the slow frame no longer named as its first cause
 - [ ] Waits for the file system itself, such as a btrfs commit, recognized as the disk
 - [ ] Frame generation, 32-bit games, Steam as Flatpak
 - [ ] Pressure on GPU memory with the NVIDIA driver
@@ -297,8 +297,9 @@ A signal that is absent is listed as inactive in every report, and is never name
 - **GPU memory** eviction is not observed. On NVIDIA the driver offers no event for it.
 - **Two displays**: the display of the game is not detected. Use `--refresh-hz` when they differ.
 - **Encrypted disks and delayed writes**: requests may be charged to a kernel thread, not to the game. Requests of others are named as the
-  first cause only when a thread of the game waited for the disk during the slow frame; otherwise they come last, with a remark. A thread held
-  up by the file system itself, for example by a btrfs commit, does not count as waiting for the disk, and the GPU may be blamed.
+  first cause only when a thread of the game waited for the disk during the slow frame; otherwise they come last, with a remark. The same holds
+  for what the game itself did with the disk outside the slow frame. Any thread of the game counts, also one that loads files while the others
+  draw. A thread held up by the file system itself, for example by a btrfs commit, does not count as waiting for the disk, and the GPU may be blamed.
 - **A game that is suspended** (`SIGSTOP`, a debugger) looks like a stall of the GPU: its threads just sleep.
 - **With `--target-pid`** the capture does not end with the game. It says that the game has closed and goes on until you stop it.
 - **Inside a virtual machine** the host can suspend an interrupt half way, which then looks milliseconds long and may

@@ -140,7 +140,7 @@ too quickly, or on behalf of a kworker, to be blamed on the game. Its size is un
 Kernel-side thresholds: softirq, hardirq, faults and memory stalls 20 us; I/O sleep 50 us; pipelines 100 us;
 scheduling and block I/O 1 ms.
 
-### 1.9 Requests of other processes
+### 1.9 Which disk activity may be the cause
 
 The correlator scores a slow request without asking whose it is. On Linux the page cache is written back by kernel workers, with
 requests that last 100 to 1000 ms by design while nobody waits: on a real game they were the first cause of 13 reports of 78, at 0.80 to 0.85.
@@ -149,6 +149,12 @@ inside the slow frame, to at least half of it or to the threshold of a slow requ
 `disk_busy` fail on GitHub, since a read from a busy disk is many sleeps of 10 to 15 ms with waits for a CPU between them. Otherwise requests of others are left out when the game has its
 own; when it has none, the hypothesis comes last, at 0.30 at most, with a sentence that says why. Without the scheduler events nothing is known
 about waits, and the old rule holds. Replayed on the same capture, 6 of the 13 remain, all with such a wait.
+
+Requests and waits of the target itself are held to the same measure: one thread's waits, or a single request, must cover half of the slow frame
+or 20 ms of it. In another capture (47 reports) they were the first cause although they had ended up to 230 ms before the frame, had begun
+after it, or covered 4 ms of 21. Such a hypothesis comes last too, at 0.30 at most, with its own sentence. Records that do not touch the frame are
+left out of the evidence when others do. When the disk covers half of the frame, the GPU is not named: it is a cause by exclusion. Judder
+episodes and triggers without a duration keep the old rule for the target's own records, because there is no single slow frame.
 
 Not covered: a sleep that the kernel does not mark as I/O (`in_iowait`), such as a wait for a btrfs transaction.
 

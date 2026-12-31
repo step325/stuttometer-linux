@@ -4,6 +4,12 @@ One entry for every release of this fork, newest first. The first part of a vers
 [original](https://github.com/xdr0p/stuttometer), the number after `-linux.` counts the releases of the fork.
 `packaging/linux/release.sh` refuses a version without an entry here, and the entry becomes the text of the release.
 
+## 0.16.2-linux.7
+
+- **Disk**: what the game itself read or waited for is named first only when it fell into the slow frame, and for a good part of it. Before, waits that
+  had ended up to 230 ms earlier, or began when the frame was over, could be named as the cause. They are still listed, at the end, with a remark.
+- **GPU**: it is no longer named beside a wait for the disk that covers half of the slow frame.
+
 ## 0.16.2-linux.6
 
 - **An icon** of its own for the launcher, in the menu and in its window: frames on time, and one that comes late.

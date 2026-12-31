@@ -26,8 +26,10 @@ namespace {
 
 constexpr uint8_t UNKNOWN_CPU_INDEX = 255;  // a frame from the MangoHud log names no CPU
 constexpr double BYSTANDER_DISK_CAP = 0.30;
-constexpr const char* BYSTANDER_DISK_NOTE =
+constexpr const char* FOREIGN_DISK_NOTE =
     " It belonged to another process and no thread of the game was seen waiting for the disk: it may be a coincidence.";
+constexpr const char* DISTANT_DISK_NOTE =
+    " All or most of it was outside the slow frame, so it is unlikely to be the cause.";
 #if !defined(_WIN32)
 constexpr uint16_t DISK_THREAD_WAIT_ID = 1;  // a DISK record of a thread that waited, not of a request
 #endif
@@ -44,39 +46,66 @@ bool is_within_slow_frame(double end_offset_ms, double duration_ms) noexcept {
 #endif
 }
 
-// Linux writes back in the background, for seconds and with long requests, while nobody waits. A request of
-// another process may be the cause only if a thread of the target stood still for storage during the slow
-// frame: for half of it in all, or for as long as a slow request. Windows has no such record and keeps its rule.
-bool can_blame_foreign_disk(const std::vector<EtwEventRecord>& snapshot, const TriggerInfo& trigger,
-                            const ProviderContext& context, uint32_t disk_threshold_ms, uint64_t qpc_freq) {
-#if defined(_WIN32)
-    (void)snapshot;
-    (void)trigger;
-    (void)context;
-    (void)disk_threshold_ms;
-    (void)qpc_freq;
-    return true;
-#else
-    if (trigger.target_pid == 0 || !context.kernel_cswitch_active) return true;  // waits were not observed
-    // On a busy disk one read is many waits, with waits for a CPU between them: they are added up for each thread.
-    const double frame_ms = trigger.duration_ms > 0.0 ? trigger.duration_ms : 0.0;
-    const double enough_ms = std::min(frame_ms / 2.0, static_cast<double>(disk_threshold_ms));
+struct DiskVerdict {
+    const char* bystander_note{nullptr};  // why the disk is only a bystander, if it is
+    bool fills_frame{false};              // it held the target up for half of the slow frame: nothing is left to exclusion
+};
+
+#if !defined(_WIN32)
+// How long the record lies inside the slow frame, which ends at the trigger. Negative: it does not touch it.
+double ms_inside_slow_frame(const EtwEventRecord& rec, const TriggerInfo& trigger, uint64_t qpc_freq) noexcept {
+    const double end_ms = rec.qpc_timestamp >= trigger.trigger_timestamp_qpc
+        ? qpc_delta_to_ms(rec.qpc_timestamp - trigger.trigger_timestamp_qpc, qpc_freq)
+        : -qpc_delta_to_ms(trigger.trigger_timestamp_qpc - rec.qpc_timestamp, qpc_freq);
+    const double begin_ms = end_ms - static_cast<double>(rec.duration_us) / 1000.0;
+    return std::min(end_ms, 0.0) - std::max(begin_ms, -std::max(trigger.duration_ms, 0.0));
+}
+
+// The longest time that one thread of the target stood still for storage in the slow frame; negative without any.
+// On a busy disk one read is many waits, with waits for a CPU between them: they are added up for each thread.
+double longest_disk_wait_ms(const std::vector<EtwEventRecord>& snapshot, const TriggerInfo& trigger, uint64_t qpc_freq) {
     std::unordered_map<uint32_t, double> waited_ms;
+    double longest_ms = -1.0;
     for (const EtwEventRecord& rec : snapshot) {
         if (static_cast<EventCategory>(rec.category) != EventCategory::DISK || rec.event_id != DISK_THREAD_WAIT_ID ||
             rec.pid != trigger.target_pid) {
             continue;
         }
-        const double end_ms = rec.qpc_timestamp >= trigger.trigger_timestamp_qpc
-            ? qpc_delta_to_ms(rec.qpc_timestamp - trigger.trigger_timestamp_qpc, qpc_freq)
-            : -qpc_delta_to_ms(trigger.trigger_timestamp_qpc - rec.qpc_timestamp, qpc_freq);
-        const double begin_ms = end_ms - static_cast<double>(rec.duration_us) / 1000.0;
-        const double inside_ms = std::min(end_ms, 0.0) - std::max(begin_ms, -frame_ms);
-        if (inside_ms >= 0.0 && (waited_ms[rec.tid] += inside_ms) >= enough_ms) return true;
+        const double inside_ms = ms_inside_slow_frame(rec, trigger, qpc_freq);
+        if (inside_ms >= 0.0) longest_ms = std::max(longest_ms, waited_ms[rec.tid] += inside_ms);
     }
-    return false;
-#endif
+    return longest_ms;
 }
+
+// Linux writes back in the background, for seconds and with long requests, while nobody waits, and a game loads
+// files all the time. The disk may be the cause only if it held the target up for half of the slow frame, or for
+// as long as a slow request: a thread waited, or a request of the target itself lasted. Leaves the candidates that
+// are evidence. Windows has no such waits and keeps its rule.
+template <typename Candidate>
+DiskVerdict sort_out_disk(std::vector<Candidate>& candidates, const std::vector<EtwEventRecord>& snapshot,
+                          const TriggerInfo& trigger, uint32_t disk_threshold_ms, uint64_t qpc_freq) {
+    const double half_frame_ms = std::max(trigger.duration_ms, 0.0) / 2.0;
+    const double enough_ms = std::min(half_frame_ms, static_cast<double>(disk_threshold_ms));
+    const auto inside_ms = [&](const Candidate& c) { return ms_inside_slow_frame(c.record, trigger, qpc_freq); };
+    const auto is_foreign = [&](const Candidate& c) { return c.record.pid != trigger.target_pid; };
+
+    double held_ms = longest_disk_wait_ms(snapshot, trigger, qpc_freq);
+    const bool has_waited = held_ms >= enough_ms;
+    if (!has_waited) {
+        if (std::all_of(candidates.begin(), candidates.end(), is_foreign)) return {.bystander_note = FOREIGN_DISK_NOTE};
+        std::erase_if(candidates, is_foreign);
+    }
+    // An episode of judder is many frames, a dropout of the sound none: the last frame is not all of it.
+    if (trigger.reason == TriggerReason::CADENCE_JUDDER || trigger.duration_ms <= 0.0) return {};
+    for (const Candidate& c : candidates) {
+        if (!is_foreign(c)) held_ms = std::max(held_ms, inside_ms(c));
+    }
+    if (held_ms < enough_ms) return {.bystander_note = DISTANT_DISK_NOTE};
+    const auto is_outside = [&](const Candidate& c) { return inside_ms(c) <= 0.0; };
+    if (!std::all_of(candidates.begin(), candidates.end(), is_outside)) std::erase_if(candidates, is_outside);
+    return {.fills_frame = held_ms >= half_frame_ms};
+}
+#endif
 
 } // namespace
 
@@ -833,15 +862,12 @@ DiagnosticReport CorrelationEngine::correlate(
 
     // 3. Evaluate Disk I/O Stall Hypothesis
     std::optional<Diagnosis> bystander_disk;  // busy, but not seen to hold the target up: listed last
-    const auto is_foreign_disk = [&](const DiskCandidate& c) noexcept { return c.record.pid != trigger.target_pid; };
-    if (std::any_of(disk_candidates.begin(), disk_candidates.end(), is_foreign_disk) &&
-        !can_blame_foreign_disk(snapshot, trigger, provider_ctx, thresholds_.disk_threshold_ms, qpc_freq)) {
-        if (std::all_of(disk_candidates.begin(), disk_candidates.end(), is_foreign_disk)) {
-            bystander_disk.emplace();
-        } else {
-            std::erase_if(disk_candidates, is_foreign_disk);
-        }
+    DiskVerdict disk_verdict;
+#if !defined(_WIN32)
+    if (!disk_candidates.empty() && trigger.target_pid != 0 && provider_ctx.kernel_cswitch_active) {
+        disk_verdict = sort_out_disk(disk_candidates, snapshot, trigger, thresholds_.disk_threshold_ms, qpc_freq);
     }
+#endif
     if (!disk_candidates.empty()) {
         auto disk_score = [&](const DiskCandidate& c) noexcept {
             const double lat = c.record.duration_us / 1000.0;
@@ -890,8 +916,8 @@ DiagnosticReport CorrelationEngine::correlate(
             diag.evidence.push_back(std::move(ev));
         }
 
-        if (bystander_disk) {
-            diag.summary += BYSTANDER_DISK_NOTE;
+        if (disk_verdict.bystander_note != nullptr) {
+            diag.summary += disk_verdict.bystander_note;
             bystander_disk = std::move(diag);
         } else {
             hypotheses.push_back(std::move(diag));
@@ -1024,7 +1050,7 @@ DiagnosticReport CorrelationEngine::correlate(
         || std::any_of(mem_physical_candidates.begin(), mem_physical_candidates.end(),
             [&](const MemPhysicalAllocCandidate& c){ return dur_dominant_us(c.record.duration_us, thresholds_.mem_physical_latency_us); })
         || std::any_of(disk_candidates.begin(), disk_candidates.end(),
-            [&](const DiskCandidate& c){ return is_target_pid_relevant(c.record.pid) && dur_dominant_ms(c.record.duration_us, thresholds_.disk_threshold_ms); })
+            [&](const DiskCandidate& c){ return disk_verdict.bystander_note == nullptr && is_target_pid_relevant(c.record.pid) && dur_dominant_ms(c.record.duration_us, thresholds_.disk_threshold_ms); })
         || std::any_of(cswitch_candidates.begin(), cswitch_candidates.end(),
             [&](const CSwitchCandidate& c){ return dur_dominant_ms(c.record.duration_us, thresholds_.cswitch_preempt_ms); })
         || std::any_of(pagefault_candidates.begin(), pagefault_candidates.end(),
@@ -1048,6 +1074,7 @@ DiagnosticReport CorrelationEngine::correlate(
                 const bool adjacent = (c.offset_ms >= -(trigger.duration_ms + ref_vb_ms)) && (c.offset_ms <= ref_vb_ms);
                 return dominant && adjacent;
             })
+        || disk_verdict.fills_frame
         || thermal.detected;
 
     if (is_gpu_candidate && 

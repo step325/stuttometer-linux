@@ -16,12 +16,13 @@ struct Frame {
     uint32_t tid{RENDER_TID};
     uint8_t cpu{3};
     bool sees_waits{true};
+    TriggerReason reason{TriggerReason::RELATIVE_SPIKE};
 };
 
 static DiagnosticReport diagnose(const Fixture& f, const Frame& frame, uint64_t until_ns = UINT64_MAX) {
     TriggerInfo trigger;
     trigger.source = TriggerSource::DXGI_PRESENT_STUTTER;
-    trigger.reason = TriggerReason::RELATIVE_SPIKE;
+    trigger.reason = frame.reason;
     trigger.target_pid = GAME;
     trigger.target_tid = frame.tid;
     trigger.cpu_index = frame.cpu;
@@ -295,6 +296,50 @@ static void test_disk_of_other_processes() {
     STUTTO_ASSERT(report.diagnoses[0].hypothesis == "disk_io_stall" && report.attribution_pid == GAME);
 }
 
+static void request(Fixture& f, uint64_t end_ns, uint64_t dur_ns) {
+    stt_event io = make_event(STT_KIND_BLOCK_IO, end_ns, dur_ns);
+    io.b = 16384;
+    f.system.on_event(io);
+}
+
+// What the game itself did with the disk is a cause only as far as it lies in the slow frame.
+// Nearest test: test_disk_of_other_processes, which is about requests of others.
+static void test_disk_outside_the_slow_frame() {
+    constexpr __u16 IO_WAIT = STT_F_VOLUNTARY | STT_F_IOWAIT | STT_F_PREV_BLOCKED;
+    const auto is_last = [](Fixture& f, const Frame& frame) {
+        f.system.flush_episodes(UINT64_MAX);
+        const auto listed = diagnose(f, frame).diagnoses;
+        STUTTO_ASSERT_MSG(listed.size() == 2 && listed[0].hypothesis == "gpu_pipeline_stall", listed[0].hypothesis);
+        STUTTO_ASSERT(listed[1].hypothesis == "disk_io_stall" && listed[1].confidence <= 0.30);
+        STUTTO_ASSERT_MSG(listed[1].summary.find("outside the slow frame") != std::string::npos, listed[1].summary);
+        STUTTO_ASSERT(listed[1].evidence.at(0).pid == GAME);
+    };
+    Fixture before;  // measured in a game: frame of 10 ms, waits that ended 100 ms earlier
+    resume(before, 62 * MS, 0, IO_WAIT, TRIGGER_NS - 125 * MS);
+    request(before, TRIGGER_NS - 101 * MS, 23 * MS);
+    is_last(before, {.duration_ms = 10.0});
+
+    Fixture after;  // measured too: the wait began when the frame was over
+    resume(after, 78 * MS, 0, IO_WAIT, TRIGGER_NS + 97 * MS);
+    is_last(after, {.duration_ms = 57.0});
+
+    Fixture edge;  // sent 4 ms before the end of a frame of 21 ms
+    request(edge, TRIGGER_NS + 42 * MS, 46 * MS);
+    is_last(edge, {.duration_ms = 21.0});
+
+    Fixture both;  // only the wait of the slow frame is evidence, however long the other was
+    resume(both, 100 * MS, 0, IO_WAIT, TRIGGER_NS - 150 * MS);
+    resume(both, 24 * MS, 0, IO_WAIT, TRIGGER_NS - 9 * MS);
+    both.system.flush_episodes(UINT64_MAX);
+    const auto first = diagnose(both, {.duration_ms = 33.0}).diagnoses.at(0);
+    STUTTO_ASSERT(first.hypothesis == "disk_io_stall" && first.confidence > 0.30);
+    STUTTO_ASSERT(first.evidence.size() == 1 && first.evidence[0].duration_us == 24'000);
+
+    Fixture judder;  // an episode is many frames: its last one says nothing about the others
+    resume(judder, 62 * MS, 0, IO_WAIT, TRIGGER_NS - 125 * MS);
+    STUTTO_ASSERT(causes(judder, {.duration_ms = 10.0, .reason = TriggerReason::CADENCE_JUDDER})[0] == "disk_io_stall");
+}
+
 // The report is made while the thread still waits: what it has waited so far counts.
 static void test_waits_that_go_on() {
     Fixture f;
@@ -395,6 +440,7 @@ int main() {
         test_interrupts();
         test_disk_and_faults();
         test_disk_of_other_processes();
+        test_disk_outside_the_slow_frame();
         test_waits_that_go_on();
         test_when_the_gpu_is_excluded();
         test_many_short_waits();
